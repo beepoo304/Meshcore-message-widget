@@ -71,16 +71,19 @@ class MessageWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             views.setOnClickPendingIntent(R.id.widget_title, openApp)
-            views.setOnClickPendingIntent(R.id.widget_empty, openApp)
-            views.setPendingIntentTemplate(R.id.widget_list, PendingIntent.getActivity(
-                context, 11, Intent(context, SettingsActivity::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-            ))
             val refresh = PendingIntent.getBroadcast(
                 context, 12,
                 Intent(context, MessageWidgetProvider::class.java).setAction(MessagePollingService.ACTION_REFRESH),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            // Dotknięcie tła widgetu, pustej listy, wiersza lub ikony odświeża dane.
+            views.setOnClickPendingIntent(R.id.widget_root, refresh)
+            views.setOnClickPendingIntent(R.id.widget_empty, refresh)
+            views.setPendingIntentTemplate(R.id.widget_list, PendingIntent.getBroadcast(
+                context, 13,
+                Intent(context, MessageWidgetProvider::class.java).setAction(MessagePollingService.ACTION_REFRESH),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            ))
             views.setOnClickPendingIntent(R.id.widget_refresh, refresh)
 
             bindApiStatus(context, views)
