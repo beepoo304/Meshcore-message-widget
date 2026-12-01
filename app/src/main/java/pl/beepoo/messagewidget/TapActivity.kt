@@ -7,35 +7,39 @@ import android.os.Handler
 import android.os.Looper
 
 /**
- * Niewidoczna „trampolina” dla dotknięć widgetu:
- * 1× – ekran wiadomości (z zaznaczoną wiadomością), 2× w ciągu [DOUBLE_TAP_MS] – ustawienia.
+ * Niewidoczna obsługa gestów widgetu:
+ * 1× dotknięcie – odświeżenie,
+ * 2× dotknięcie w krótkim odstępie – otwarcie aplikacji.
  */
 class TapActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
-    private var messageId: String? = null
-    private val openMessages = Runnable {
-        startActivity(Intent(this, MessagesActivity::class.java)
-            .putExtra(MessagesActivity.EXTRA_MESSAGE_ID, messageId)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+    private val singleTapRefresh = Runnable {
+        sendBroadcast(
+            Intent(this, MessageWidgetProvider::class.java)
+                .setAction(MessagePollingService.ACTION_REFRESH)
+        )
         finish()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        messageId = intent.getStringExtra(MessagesActivity.EXTRA_MESSAGE_ID)
-        handler.postDelayed(openMessages, DOUBLE_TAP_MS)
+        handler.postDelayed(singleTapRefresh, DOUBLE_TAP_MS)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // Drugie dotknięcie, zanim minął czas na pojedyncze: ustawienia.
-        handler.removeCallbacks(openMessages)
-        startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        setIntent(intent)
+        // Drugi tap anuluje pojedyncze odświeżenie i otwiera aplikację.
+        handler.removeCallbacks(singleTapRefresh)
+        startActivity(
+            Intent(this, MessagesActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        )
         finish()
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(openMessages)
+        handler.removeCallbacks(singleTapRefresh)
         super.onDestroy()
     }
 

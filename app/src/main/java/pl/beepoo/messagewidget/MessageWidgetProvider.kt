@@ -64,10 +64,10 @@ class MessageWidgetProvider : AppWidgetProvider() {
             views.setViewVisibility(R.id.widget_refresh_spinner, if (busy) View.VISIBLE else View.GONE)
         }
 
-        private fun refreshIntent(context: Context, request: Int): PendingIntent =
-            PendingIntent.getBroadcast(
+        private fun tapIntent(context: Context, request: Int): PendingIntent =
+            PendingIntent.getActivity(
                 context, request,
-                Intent(context, MessageWidgetProvider::class.java).setAction(MessagePollingService.ACTION_REFRESH),
+                Intent(context, TapActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
@@ -87,14 +87,14 @@ class MessageWidgetProvider : AppWidgetProvider() {
             views.setRemoteAdapter(R.id.widget_list, adapter)
             views.setEmptyView(R.id.widget_list, R.id.widget_empty)
 
-            // Dotknięcie dowolnego miejsca widgetu (także wiadomości) odświeża dane;
-            // nie uruchamiamy już MessagesActivity po kliknięciu wiersza.
-            val refresh = refreshIntent(context, 12)
-            views.setOnClickPendingIntent(R.id.widget_root, refresh)
-            views.setOnClickPendingIntent(R.id.widget_title, refresh)
-            views.setOnClickPendingIntent(R.id.widget_empty, refresh)
-            views.setOnClickPendingIntent(R.id.widget_refresh, refresh)
-            views.setPendingIntentTemplate(R.id.widget_list, refresh)
+            // Jedno dotknięcie = odświeżenie po krótkim oknie na drugi tap.
+            // Dwuklik = otwarcie aplikacji. Dotyczy całego widgetu i wierszy listy.
+            val tap = tapIntent(context, 12)
+            views.setOnClickPendingIntent(R.id.widget_root, tap)
+            views.setOnClickPendingIntent(R.id.widget_title, tap)
+            views.setOnClickPendingIntent(R.id.widget_empty, tap)
+            views.setOnClickPendingIntent(R.id.widget_refresh, tap)
+            views.setPendingIntentTemplate(R.id.widget_list, tap)
 
             bindApiStatus(context, views, theme)
             manager.updateAppWidget(widgetId, views)

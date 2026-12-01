@@ -25,7 +25,7 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
-        <!-- Niewidoczna: 1x dotkniecie widgetu = wiadomosci, 2x = ustawienia. -->
+        <!-- Niewidoczna: 1x dotknięcie = odświeżenie, 2x = otwarcie aplikacji. -->
         <activity
             android:name=".TapActivity"
             android:exported="false"
