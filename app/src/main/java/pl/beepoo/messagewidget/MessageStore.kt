@@ -58,7 +58,10 @@ object MessageStore {
     }
 
     /** Po zmianie ustawień: lista od nowa, bez zalewu powiadomień o starych wiadomościach. */
-    fun clear(context: Context) = prefs(context).edit().remove(KEY_MESSAGES).apply()
+    fun clear(context: Context) {
+        prefs(context).edit().remove(KEY_MESSAGES).apply()
+        MessageRepository.resetSeen()
+    }
 
     fun hasHistory(context: Context) = prefs(context).contains(KEY_MESSAGES)
 

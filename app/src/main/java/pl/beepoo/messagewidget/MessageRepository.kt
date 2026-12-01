@@ -213,8 +213,30 @@ class MessageRepository(private val settings: AppSettings) {
 
     // ───────────── wspólne ─────────────
 
-    private fun fetchPackets(type: Int): JSONArray =
-        JSONObject(get("/api/packets?type=$type&limit=$PACKET_LIMIT")).optJSONArray("packets") ?: JSONArray()
+    /**
+     * Jak pollBox w MESHCORE-WIDGET-OBSERVER-x2: pierwsze pobranie – [FULL_LIMIT], potem mała porcja
+     * [SMALL_LIMIT]; jeśli nie sięga do pakietów z poprzedniego pobrania (luka, np. Doze) – znowu pełne.
+     * Zapamiętywane są tylko hashe 30 najnowszych pakietów, surowe pakiety nie są zapisywane.
+     * Zwraca tylko pakiety nowe (nieprzetworzone wcześniej).
+     */
+    private fun fetchPackets(type: Int): JSONArray {
+        val seen = seenHashes[type].orEmpty()
+        fun load(limit: Int) = JSONObject(get("/api/packets?type=$type&limit=$limit")).optJSONArray("packets") ?: JSONArray()
+        fun hash(p: JSONObject?) = p?.optString("hash").orEmpty()
+        var packets = load(if (seen.isEmpty()) FULL_LIMIT else SMALL_LIMIT)
+        if (seen.isNotEmpty() && packets.length() >= SMALL_LIMIT &&
+            (0 until packets.length()).none { hash(packets.optJSONObject(it)) in seen }) {
+            packets = load(FULL_LIMIT)
+        }
+        seenHashes[type] = (0 until minOf(30, packets.length())).map { hash(packets.optJSONObject(it)) }
+            .filter(String::isNotEmpty).toSet()
+        val fresh = JSONArray()
+        for (i in 0 until packets.length()) {
+            val p = packets.optJSONObject(i) ?: continue
+            if (hash(p) !in seen) fresh.put(p)
+        }
+        return fresh
+    }
 
     private fun decodedJson(packet: JSONObject): JSONObject? =
         packet.optJSONObject("decoded_json") ?: runCatching { JSONObject(packet.optString("decoded_json")) }.getOrNull()
@@ -235,8 +257,15 @@ class MessageRepository(private val settings: AppSettings) {
     private fun get(path: String): String = api.get(path)
 
     companion object {
-        /** Pakietów na odświeżenie (jak w MESHCORE-WIDGET-OBSERVER-x2); po odszyfrowaniu surowe pakiety nie są zapisywane. */
-        const val PACKET_LIMIT = 1000
+        /** Jak w MESHCORE-WIDGET-OBSERVER-x2: 500 DIRECT + 500 kanałowych = maks. 1000 pakietów na odświeżenie. */
+        const val FULL_LIMIT = 500
+        const val SMALL_LIMIT = 20
+
+        /** Hashe najnowszych pakietów z poprzedniego pobrania, osobno dla typu 2 (DIRECT) i 5 (kanały). */
+        private val seenHashes = java.util.concurrent.ConcurrentHashMap<Int, Set<String>>()
+
+        /** Po zmianie kanałów/kluczy: następne pobranie znowu pełne. */
+        fun resetSeen() = seenHashes.clear()
         private var cachedKey: String? = null
         private var cachedKeys: DirectKeys? = null
     }

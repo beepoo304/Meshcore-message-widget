@@ -40,6 +40,7 @@ Wzmianki są wyszukiwane tylko w kanałach dodanych do listy (hashtag albo PRV).
 - Kanały hashtag znane serwerowi: `GET /api/channels/{#nazwa}/messages`.
 - Kanały PRV i hashtagi nieznane serwerowi: `GET /api/packets?type=5` i lokalne odszyfrowanie `GRP_TXT` (HMAC-SHA256 + AES-128-ECB).
 - DIRECT: `GET /api/packets?type=2` i lokalne odszyfrowanie `TXT_MSG` wspólnym sekretem X25519 (klucz prywatny + klucz publiczny kontaktu).
+- Pakiety jak w MESHCORE-WIDGET-OBSERVER-x2: pierwsze pobranie 500 DIRECT + 500 kanałowych, potem po 20 najnowszych (przy luce znowu 500). Zapamiętywane są tylko hashe, surowe pakiety nie są zapisywane.
 - Usługa pierwszoplanowa tyka co sekundę (licznik na widgecie) i pobiera dane co ustawiony interwał, także przy wyłączonym ekranie. Uruchamia się po restarcie telefonu.
 
 Klucze zostają w telefonie. Do serwera wysyłane są tylko zapytania o pakiety.
