@@ -44,6 +44,6 @@ class TapActivity : Activity() {
     }
 
     companion object {
-        const val DOUBLE_TAP_MS = 350L
+        const val DOUBLE_TAP_MS = 650L
     }
 }
