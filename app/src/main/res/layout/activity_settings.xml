@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#11151B">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="MESSAGE WIDGET"
+            android:textColor="#F3F6FA"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="CoreScope server"
+            android:textColor="#AAB6C4" />
+        <EditText
+            android:id="@+id/server_url"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:singleLine="true"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#778392"
+            android:hint="https://live.meshcorekk.xyz"
+            android:inputType="textUri" />
+        <TextView
+            android:id="@+id/refresh_value"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="Refresh interval: 5 s"
+            android:textColor="#F3F6FA"
+            android:textStyle="bold" />
+        <SeekBar
+            android:id="@+id/refresh_slider"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="6"
+            android:progress="0"
+            android:progressTint="#4EA8FF"
+            android:thumbTint="#4EA8FF" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="5 s  ·  15 s  ·  25 s  ·  35 s  ·  45 s  ·  55 s  ·  60 s"
+            android:textColor="#8290A0"
+            android:textSize="10sp" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Public channels (one name per line, without #)"
+            android:textColor="#AAB6C4" />
+        <EditText
+            android:id="@+id/public_channels"
+            android:layout_width="match_parent"
+            android:layout_height="110dp"
+            android:gravity="top"
+            android:hint="polska\nmeshcore"
+            android:inputType="textMultiLine"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#778392" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Private channels (name|secret hex, one per line)"
+            android:textColor="#AAB6C4" />
+        <EditText
+            android:id="@+id/private_channels"
+            android:layout_width="match_parent"
+            android:layout_height="100dp"
+            android:gravity="top"
+            android:hint="Team|0123456789abcdef..."
+            android:inputType="textMultiLine"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#778392" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="My MeshCore private key (128 hex characters, for Direct)"
+            android:textColor="#AAB6C4" />
+        <EditText
+            android:id="@+id/direct_private_key"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:singleLine="true"
+            android:inputType="textVisiblePassword"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#778392" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Direct contacts (name|public key hex, one per line)"
+            android:textColor="#AAB6C4" />
+        <EditText
+            android:id="@+id/direct_contacts"
+            android:layout_width="match_parent"
+            android:layout_height="120dp"
+            android:gravity="top"
+            android:hint="Node name|64-character-public-key"
+            android:inputType="textMultiLine"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#778392" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Mention name (without @)"
+            android:textColor="#AAB6C4" />
+        <EditText
+            android:id="@+id/mention_name"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:singleLine="true"
+            android:text="Pawel"
+            android:textColor="#FFFFFF" />
+        <Button
+            android:id="@+id/save_settings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="SAVE SETTINGS" />
+    </LinearLayout>
+</ScrollView>
