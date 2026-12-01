@@ -76,7 +76,7 @@ class MessageWidgetProvider : AppWidgetProvider() {
                 Intent(context, MessageWidgetProvider::class.java).setAction(MessagePollingService.ACTION_REFRESH),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            // Dotknięcie tła widgetu, pustej listy, wiersza lub ikony odświeża dane.
+            // Dotknięcie tła, pustej listy, wiersza lub ikony zleca natychmiastowy polling.
             views.setOnClickPendingIntent(R.id.widget_root, refresh)
             views.setOnClickPendingIntent(R.id.widget_empty, refresh)
             views.setPendingIntentTemplate(R.id.widget_list, PendingIntent.getBroadcast(
