@@ -33,7 +33,7 @@ class MessageWidgetProvider : AppWidgetProvider() {
             val now = SystemClock.elapsedRealtime()
             val previous = lastTapTime
             if (previous != 0L && now - previous <= DOUBLE_TAP_WINDOW_MS) {
-                tapHandler.removeCallbacks(pendingSingleTap)
+                pendingSingleTap?.let { tapHandler.removeCallbacks(it) }
                 pendingSingleTap = null
                 pendingTapResult?.finish()
                 pendingTapResult = null
