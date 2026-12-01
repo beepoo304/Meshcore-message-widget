@@ -1,5 +1,6 @@
 package pl.beepoo.messagewidget
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -7,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
 
@@ -25,6 +27,34 @@ class MessageWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ACTION_WIDGET_TAP) {
+            val prefs = context.getSharedPreferences("widget_tap_gesture", Context.MODE_PRIVATE)
+            val now = SystemClock.elapsedRealtime()
+            val previous = prefs.getLong("last_tap", 0L)
+            val refreshIntent = Intent(context, MessageWidgetProvider::class.java)
+                .setAction(MessagePollingService.ACTION_REFRESH)
+            val refreshPending = PendingIntent.getBroadcast(
+                context, 91, refreshIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            if (previous != 0L && now - previous <= DOUBLE_TAP_WINDOW_MS) {
+                alarm.cancel(refreshPending)
+                prefs.edit().remove("last_tap").apply()
+                context.startActivity(
+                    Intent(context, MessagesActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                )
+            } else {
+                prefs.edit().putLong("last_tap", now).apply()
+                alarm.set(
+                    AlarmManager.ELAPSED_REALTIME,
+                    now + DOUBLE_TAP_WINDOW_MS,
+                    refreshPending
+                )
+            }
+            return
+        }
         if (intent.action == MessagePollingService.ACTION_REFRESH) {
             // Dotknięcie widgetu: Android pozwala wtedy uruchomić usługę z tła; pobranie od razu w odbiorniku.
             if (!MessagePollingService.running) MessagePollingService.start(context)
@@ -35,7 +65,7 @@ class MessageWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        private fun ids(context: Context): IntArray =
+        const val ACTION_WIDGET_TAP = "pl.beepoo.messagewidget.ACTION_WIDGET_TAP"\n        private const val DOUBLE_TAP_WINDOW_MS = 450L\n\n        private fun ids(context: Context): IntArray =
             AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, MessageWidgetProvider::class.java))
 
         /** Pełne odświeżenie: nagłówek, stopka i lista. */
@@ -65,9 +95,9 @@ class MessageWidgetProvider : AppWidgetProvider() {
         }
 
         private fun tapIntent(context: Context, request: Int): PendingIntent =
-            PendingIntent.getActivity(
+            PendingIntent.getBroadcast(
                 context, request,
-                Intent(context, TapActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                Intent(context, MessageWidgetProvider::class.java).setAction(ACTION_WIDGET_TAP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
@@ -87,8 +117,7 @@ class MessageWidgetProvider : AppWidgetProvider() {
             views.setRemoteAdapter(R.id.widget_list, adapter)
             views.setEmptyView(R.id.widget_list, R.id.widget_empty)
 
-            // Jedno dotknięcie = odświeżenie po krótkim oknie na drugi tap.
-            // Dwuklik = otwarcie aplikacji. Dotyczy całego widgetu i wierszy listy.
+            // Odbiornik rozpoznaje pojedyncze i podwójne dotknięcie bez pośredniej Activity.
             val tap = tapIntent(context, 12)
             views.setOnClickPendingIntent(R.id.widget_root, tap)
             views.setOnClickPendingIntent(R.id.widget_title, tap)
