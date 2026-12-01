@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.RemoteViews
 
@@ -28,30 +30,37 @@ class MessageWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == ACTION_WIDGET_TAP) {
-            val prefs = context.getSharedPreferences("widget_tap_gesture", Context.MODE_PRIVATE)
             val now = SystemClock.elapsedRealtime()
-            val previous = prefs.getLong("last_tap", 0L)
-            val refreshIntent = Intent(context, MessageWidgetProvider::class.java)
-                .setAction(MessagePollingService.ACTION_REFRESH)
-            val refreshPending = PendingIntent.getBroadcast(
-                context, 91, refreshIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val previous = lastTapTime
             if (previous != 0L && now - previous <= DOUBLE_TAP_WINDOW_MS) {
-                alarm.cancel(refreshPending)
-                prefs.edit().remove("last_tap").apply()
+                tapHandler.removeCallbacks(pendingSingleTap)
+                pendingSingleTap = null
+                pendingTapResult?.finish()
+                pendingTapResult = null
+                lastTapTime = 0L
                 context.startActivity(
                     Intent(context, MessagesActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 )
             } else {
-                prefs.edit().putLong("last_tap", now).apply()
-                alarm.set(
-                    AlarmManager.ELAPSED_REALTIME,
-                    now + DOUBLE_TAP_WINDOW_MS,
-                    refreshPending
-                )
+                lastTapTime = now
+                pendingTapResult?.finish()
+                val result = goAsync()
+                pendingTapResult = result
+                val appContext = context.applicationContext
+                val task = Runnable {
+                    if (pendingTapResult === result) {
+                        pendingTapResult = null
+                        pendingSingleTap = null
+                        lastTapTime = 0L
+                        if (!MessagePollingService.running) MessagePollingService.start(appContext)
+                        Refresher.refreshNow(appContext, result)
+                    } else {
+                        result.finish()
+                    }
+                }
+                pendingSingleTap = task
+                tapHandler.postDelayed(task, DOUBLE_TAP_WINDOW_MS)
             }
             return
         }
@@ -66,7 +75,11 @@ class MessageWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_WIDGET_TAP = "pl.beepoo.messagewidget.ACTION_WIDGET_TAP"
-        private const val DOUBLE_TAP_WINDOW_MS = 450L
+        private const val DOUBLE_TAP_WINDOW_MS = 350L
+        private val tapHandler = Handler(Looper.getMainLooper())
+        @Volatile private var lastTapTime = 0L
+        private var pendingSingleTap: Runnable? = null
+        private var pendingTapResult: PendingResult? = null
 
         private fun ids(context: Context): IntArray =
             AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, MessageWidgetProvider::class.java))
