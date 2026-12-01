@@ -117,7 +117,8 @@ class MessagesActivity : Activity() {
         items = MessageStore.read(this)
         (list.adapter as BaseAdapter).notifyDataSetChanged()
         val (text, error) = MessageWidgetProvider.apiStatus(this)
-        status.text = if (items.isEmpty()) "$text\nBrak wiadomości – dodaj kanały, klucz i kontakty w ⚙." else text
+        val version = "v${AppVersion.name(this)}"
+        status.text = if (items.isEmpty()) "$text · $version\nBrak wiadomości – dodaj kanały, klucz i kontakty w ⚙." else "$text · $version"
         status.setTextColor(if (error) theme.error else theme.muted)
         highlightId?.let { id ->
             val index = items.indexOfFirst { it.id == id }

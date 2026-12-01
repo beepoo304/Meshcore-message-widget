@@ -51,6 +51,6 @@ Klucze zostają w telefonie. Do serwera wysyłane są tylko zapytania o pakiety.
 gradle assembleDebug
 ```
 
-GitHub Actions buduje APK przy każdym pushu (`.github/workflows/android-build.yml`). Plik jest w artefakcie `message-widget-debug`.
+GitHub Actions buduje APK przy każdym pushu. APK jest podpisane stałym kluczem z repo (`app/msgwidget-ci.p12`), więc każda nowa wersja instaluje się jako aktualizacja. Wersja to `0.3.<numer buildu>` i jest widoczna w aplikacji (⚙ → O aplikacji). Buildy z `main` trafiają też do Releases.
 
 Rozwiązania wzorowane na [MESHCORE-WIDGET-OBSERVER-x2](https://github.com/beepoo304/MESHCORE-WIDGET-OBSERVER-x2) i [M2](https://github.com/beepoo304/M2).

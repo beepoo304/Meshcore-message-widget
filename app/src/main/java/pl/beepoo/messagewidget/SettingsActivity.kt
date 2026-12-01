@@ -144,6 +144,10 @@ class SettingsActivity : Activity() {
             note(it, "Jeden interwał dla wszystkiego. Na widgecie: licznik i ⟳ (odśwież teraz). 1× dotknięcie wiadomości – treść, 2× – ustawienia.")
         })
 
+        content.addView(card("O aplikacji") {
+            note(it, "Meshcore message widget · wersja ${AppVersion.name(this)} (build ${AppVersion.code(this)})")
+        })
+
         content.addView(card("Serwery API") {
             note(it, "Gdy API1 nie odpowiada, aplikacja przełącza się na API2, potem API3. Widget pokazuje to na czerwono.")
             servers.clear()
