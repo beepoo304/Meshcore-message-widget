@@ -1,50 +1,102 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Widget w stylu WhatsAppa: zielony nagłówek, lista czatów, stopka ze stanem API. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="12dp"
-    android:background="#171B22">
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical">
+
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="44dp"
+        android:background="@drawable/widget_header_bg"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingEnd="8dp">
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:src="@drawable/ic_stat_mail" />
         <TextView
+            android:id="@+id/widget_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="MESHCORE MESSAGES"
-            android:textColor="#EAF0F6"
+            android:layout_marginStart="8dp"
+            android:text="Mesh Messages"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
             android:textStyle="bold"
-            android:textSize="12sp" />
-        <TextView
-            android:id="@+id/widget_status"
+            android:maxLines="1" />
+        <LinearLayout
+            android:id="@+id/widget_refresh"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="OFFLINE"
-            android:textColor="#FFB45E"
-            android:textSize="10sp" />
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingEnd="6dp">
+            <ImageView
+                android:id="@+id/widget_refresh_icon"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:src="@drawable/ic_refresh_white" />
+            <ProgressBar
+                android:id="@+id/widget_refresh_spinner"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:indeterminate="true"
+                android:indeterminateOnly="true"
+                android:indeterminateDrawable="@drawable/ic_refresh_spin"
+                android:indeterminateDuration="900"
+                android:visibility="gone" />
+            <TextView
+                android:id="@+id/widget_countdown"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:fontFamily="sans-serif-medium"
+                android:fontFeatureSettings="tnum"
+                android:text="00s"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp" />
+        </LinearLayout>
     </LinearLayout>
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:layout_marginTop="8dp"
-        android:layout_marginBottom="6dp"
-        android:background="#39424F" />
-    <LinearLayout
-        android:id="@+id/widget_messages"
+
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:orientation="vertical" />
+        android:layout_weight="1">
+        <ListView
+            android:id="@+id/widget_list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:divider="#E9EDEF"
+            android:dividerHeight="1dp" />
+        <TextView
+            android:id="@+id/widget_empty"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:padding="16dp"
+            android:text="Brak wiadomości.\nDotknij, aby ustawić kanały i klucze."
+            android:textColor="#667781"
+            android:textSize="13sp" />
+    </FrameLayout>
+
     <TextView
-        android:id="@+id/widget_footer"
+        android:id="@+id/widget_api_status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="end"
-        android:text="Open settings to configure sources"
-        android:textColor="#8592A3"
-        android:textSize="9sp" />
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingTop="3dp"
+        android:paddingBottom="6dp"
+        android:text="Łączenie z API…"
+        android:textColor="#667781"
+        android:textSize="10sp"
+        android:maxLines="1"
+        android:ellipsize="end" />
 </LinearLayout>

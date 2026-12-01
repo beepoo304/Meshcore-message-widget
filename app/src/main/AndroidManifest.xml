@@ -8,7 +8,9 @@
 
     <application
         android:allowBackup="false"
-        android:label="Message Widget"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="Mesh Messages"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
             android:name=".SettingsActivity"
@@ -22,6 +24,10 @@
             android:name=".MessagePollingService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <service
+            android:name=".MessageListService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
         <receiver
             android:name=".MessageWidgetProvider"
             android:exported="true">
@@ -38,6 +44,7 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>
