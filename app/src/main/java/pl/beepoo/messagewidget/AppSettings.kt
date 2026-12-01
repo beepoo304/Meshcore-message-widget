@@ -23,18 +23,29 @@ class AppSettings(context: Context) {
         get() = preferences.getInt(KEY_REFRESH, 10).coerceIn(MIN_INTERVAL, MAX_INTERVAL)
         set(value) = preferences.edit().putInt(KEY_REFRESH, value.coerceIn(MIN_INTERVAL, MAX_INTERVAL)).apply()
 
-    /** Kanały hashtag (#bot, #katowice) – zapisywane bez "#". */
-    var publicChannels: List<String>
-        get() = preferences.getString(KEY_PUBLIC_CHANNELS, "").orEmpty()
-            .lines().map(String::trim).filter(String::isNotBlank).map { it.removePrefix("#") }.distinct()
+    /** Kanały hashtag (#bot, #katowice): nazwa zawsze z "#", klucz opcjonalny (pusty = SHA-256 z nazwy). */
+    var hashtagChannels: List<ChannelConfig>
+        get() = preferences.getString(KEY_PUBLIC_CHANNELS, "").orEmpty().lines().mapNotNull(::parseHashtagChannel)
+            .distinctBy { it.name.lowercase() }
         set(value) = preferences.edit().putString(KEY_PUBLIC_CHANNELS,
-            value.map(String::trim).filter(String::isNotBlank).map { it.removePrefix("#") }.distinct().joinToString("\n")).apply()
+            value.joinToString("\n") { if (it.secretHex.isBlank()) it.name else "${it.name}|${it.secretHex}" }).apply()
 
     /** Kanały prywatne: "nazwa|klucz" albo sam klucz (nazwa wtedy z API albo skrót kanału). */
-    var privateChannels: List<PrivateChannelConfig>
+    var privateChannels: List<ChannelConfig>
         get() = preferences.getString(KEY_PRIVATE_CHANNELS, "").orEmpty().lines().mapNotNull(::parsePrivateChannel)
+            .distinctBy { it.secretHex }
         set(value) = preferences.edit().putString(KEY_PRIVATE_CHANNELS,
             value.joinToString("\n") { if (it.name.isBlank()) it.secretHex else "${it.name}|${it.secretHex}" }).apply()
+
+    /** Nazwa mojego węzła pobrana z API (na podstawie klucza prywatnego). */
+    var myNodeName: String
+        get() = preferences.getString("my_node_name", "").orEmpty()
+        set(value) = preferences.edit().putString("my_node_name", value.trim()).apply()
+
+    /** Motyw aplikacji i widgetu: ciemny (domyślnie) albo jasny. */
+    var darkTheme: Boolean
+        get() = preferences.getBoolean("dark_theme", true)
+        set(value) = preferences.edit().putBoolean("dark_theme", value).apply()
 
     var directPrivateKey: String
         get() = preferences.getString(KEY_DIRECT_KEY, "").orEmpty()
@@ -84,13 +95,23 @@ class AppSettings(context: Context) {
             return if (h.startsWith("http://") || h.startsWith("https://")) h else "https://$h"
         }
 
-        fun parsePrivateChannel(line: String): PrivateChannelConfig? {
+        /** "#nazwa" albo "#nazwa|klucz". */
+        fun parseHashtagChannel(line: String): ChannelConfig? {
+            val parts = line.trim().split("|", limit = 2)
+            val raw = parts[0].trim().removePrefix("#")
+            if (raw.isEmpty() || raw.any { it.isWhitespace() }) return null
+            val key = parts.getOrNull(1)?.trim().orEmpty()
+            if (key.isNotEmpty() && !MeshCrypto.isValidChannelKey(key)) return null
+            return ChannelConfig("#$raw", key.lowercase())
+        }
+
+        fun parsePrivateChannel(line: String): ChannelConfig? {
             val t = line.trim()
             if (t.isEmpty()) return null
             val parts = t.split("|", limit = 2)
             val name = if (parts.size == 2) parts[0].trim() else ""
             val key = parts.last().trim()
-            return if (MeshCrypto.isValidChannelKey(key)) PrivateChannelConfig(name, key.lowercase()) else null
+            return if (MeshCrypto.isValidChannelKey(key)) ChannelConfig(name, key.lowercase()) else null
         }
 
         fun parseContact(line: String): DirectContact? {

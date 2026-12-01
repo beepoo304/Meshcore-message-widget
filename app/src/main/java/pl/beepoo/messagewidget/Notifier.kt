@@ -46,14 +46,17 @@ object Notifier {
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         createChannels(context)
         val nm = context.getSystemService(NotificationManager::class.java)
-        val open = PendingIntent.getActivity(
-            context, 0, Intent(context, SettingsActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
         fresh.filter { enabled(settings, it.kind) }
             .sortedBy(MeshMessage::timestamp)
             .takeLast(MAX_PER_POLL)
             .forEach { m ->
+                // Dotknięcie powiadomienia: ekran wiadomości z zaznaczoną tą wiadomością.
+                val open = PendingIntent.getActivity(
+                    context, m.id.hashCode(),
+                    Intent(context, MessagesActivity::class.java).putExtra(MessagesActivity.EXTRA_MESSAGE_ID, m.id)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
                 val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(context, channelId(m.kind))
                 else @Suppress("DEPRECATION") Notification.Builder(context)
                 val notification = builder

@@ -23,7 +23,7 @@ np. `✕ API1 padło → zmieniono na API2`, albo `✕ Wszystkie API padły`.
 ## Ustawienia (ikona aplikacji)
 
 - **Ja** – nazwa do wzmianek (bez `@`) i Twój klucz prywatny MeshCore (128 znaków hex, eksport z aplikacji companion), potrzebny do DIRECT.
-- **Kanały #** – po jednym kanale w linii, np. `#bot`, `#katowice`. Gdy serwer nie zna kanału, aplikacja sama odszyfrowuje go kluczem hashtagu.
+- **Kanały #** – lista; „+ Dodaj kanał #” po nazwie (np. `#katowice`), po kluczu albo z kodu QR.
 - **Kanały PRV** – linia `nazwa|klucz` albo sam klucz (32 lub 64 znaki hex). Przyciski: **QR ze zdjęcia** (zrzut ekranu lub zdjęcie kodu) i **Wklej link `meshcore://`**.
 - **Kontakty DIRECT** – linia `nazwa|klucz publiczny` (64 znaki hex), też z QR albo linku.
 - **Powiadomienia PUSH** – osobny przełącznik dla DIRECT, kanałów PRV, kanałów # i wzmianek @. Każda grupa ma też osobny kanał powiadomień w ustawieniach systemu Android. Na pasku statusu widać kopertę.

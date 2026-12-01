@@ -2,9 +2,11 @@ package pl.beepoo.messagewidget
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ClipboardManager
 import android.content.Intent
-import android.graphics.Color
+import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
@@ -23,16 +25,19 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * Ustawienia w stylu WhatsAppa: zielony pasek, sekcje na białych kartach.
- * Budowane w kodzie (jak SettingsScreen w MESHCORE-WIDGET-OBSERVER-x2), bez zależności AndroidX.
+ * Ustawienia w stylu WhatsAppa (ciemny/jasny motyw). Kanały i kontakty to listy:
+ * „+ Dodaj” otwiera okienko z nazwą, kluczem, QR, wklejeniem linku i pobraniem nazwy z API.
+ * Dodanie/usunięcie zapisuje się od razu; pozostałe pola – przyciskiem ZAPISZ.
  */
 class SettingsActivity : Activity() {
     private lateinit var settings: AppSettings
+    private lateinit var theme: UiTheme
     private lateinit var mention: EditText
     private lateinit var directKey: EditText
-    private lateinit var hashtags: EditText
-    private lateinit var privateChannels: EditText
-    private lateinit var contacts: EditText
+    private lateinit var myNode: TextView
+    private lateinit var hashtagList: LinearLayout
+    private lateinit var privateList: LinearLayout
+    private lateinit var contactList: LinearLayout
     private lateinit var pushDirect: Switch
     private lateinit var pushHashtag: Switch
     private lateinit var pushPrivate: Switch
@@ -40,85 +45,94 @@ class SettingsActivity : Activity() {
     private lateinit var interval: SeekBar
     private lateinit var intervalLabel: TextView
     private val servers = mutableListOf<EditText>()
-    private var qrForChannel = true
+
+    /** Pola otwartego okienka – wypełniane z QR ze zdjęcia. */
+    private var dialogName: EditText? = null
+    private var dialogKey: EditText? = null
+    private var dialogChannel = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = AppSettings(this)
-        window.statusBarColor = TEAL_DARK
-        setContentView(buildUi())
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        build()
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
         MessagePollingService.start(this)
     }
 
-    // ───────────── UI ─────────────
+    // ───────────── budowa ekranu ─────────────
 
-    private fun buildUi(): View {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG) }
+    private fun build() {
+        theme = UiTheme.of(settings)
+        window.statusBarColor = theme.statusBar
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(theme.background) }
 
-        root.addView(TextView(this).apply {
-            text = "Mesh Messages"
-            setTextColor(Color.WHITE)
-            textSize = 20f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setBackgroundColor(TEAL)
-            setPadding(dp(18), dp(16), dp(18), dp(16))
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(theme.header)
+            setPadding(dp(6), dp(8), dp(8), dp(8))
+        }
+        header.addView(headerButton("←") { finish() })
+        header.addView(TextView(this).apply {
+            text = "Ustawienia"
+            setTextColor(theme.headerText)
+            textSize = 19f
+            setTypeface(typeface, Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        header.addView(headerButton(if (theme.dark) "☀" else "☾") { toggleTheme() })
+        root.addView(header, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(24)) }
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(4), dp(12), dp(24)) }
         root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
-        // Ja
         content.addView(card("Ja") {
             mention = field(it, "Nazwa do wzmianek (bez @)", settings.mentionName, "Pawel")
-            directKey = field(it, "Mój klucz prywatny MeshCore (128 hex) – do DIRECT", settings.directPrivateKey, "eksport z aplikacji MeshCore",
-                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+            directKey = field(it, "Mój klucz prywatny MeshCore (128 hex) – do DIRECT", settings.directPrivateKey,
+                "eksport z aplikacji MeshCore", InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+            myNode = note(it, myNodeText())
+            it.addView(smallButton("Pobierz nazwę z API") { fetchMyName() })
         })
 
-        // Kanały #
         content.addView(card("Kanały #") {
-            note(it, "Jeden kanał w linii, np. bot albo #katowice. Nazwa kanału na widgecie pochodzi z API.")
-            hashtags = field(it, null, settings.publicChannels.joinToString("\n") { c -> "#$c" }, "#bot\n#katowice", multiline = true)
+            note(it, "Po nazwie (np. #katowice), po kluczu albo z kodu QR. Każdy kanał to osobna pozycja.")
+            hashtagList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            it.addView(hashtagList)
+            it.addView(smallButton("+ Dodaj kanał #") { channelDialog(hashtag = true) })
         })
 
-        // Kanały PRV
-        content.addView(card("Kanały PRV (po kluczu)") {
-            note(it, "Linia: nazwa|klucz albo sam klucz (32/64 hex). Możesz dodać z kodu QR.")
-            privateChannels = field(it, null,
-                settings.privateChannels.joinToString("\n") { c -> if (c.name.isBlank()) c.secretHex else "${c.name}|${c.secretHex}" },
-                "Ekipa|0123456789abcdef0123456789abcdef", multiline = true)
-            qrButtons(it, channel = true)
+        content.addView(card("Kanały PRV") {
+            note(it, "Po kluczu (32/64 hex) albo z kodu QR. Nazwę można pobrać z API.")
+            privateList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            it.addView(privateList)
+            it.addView(smallButton("+ Dodaj kanał PRV") { channelDialog(hashtag = false) })
         })
 
-        // Kontakty DIRECT
         content.addView(card("Kontakty DIRECT") {
-            note(it, "Linia: nazwa|klucz publiczny (64 hex). Możesz dodać z kodu QR.")
-            contacts = field(it, null,
-                settings.directContacts.joinToString("\n") { c -> "${c.name}|${c.publicKeyHex}" },
-                "Kolega|64 znaki klucza publicznego", multiline = true)
-            qrButtons(it, channel = false)
+            note(it, "Klucz publiczny (64 hex) albo kod QR. Nazwę można wpisać albo pobrać z API.")
+            contactList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            it.addView(contactList)
+            it.addView(smallButton("+ Dodaj kontakt") { contactDialog() })
         })
 
-        // Powiadomienia
         content.addView(card("Powiadomienia PUSH") {
-            note(it, "Koperta na pasku statusu. Osobno dla każdego rodzaju wiadomości.")
+            note(it, "Koperta na pasku statusu. Osobno dla każdej grupy wiadomości.")
             pushDirect = switch(it, "DIRECT", settings.pushDirect, WidgetColors.accent(MessageKind.DIRECT))
             pushPrivate = switch(it, "Kanały PRV", settings.pushPrivate, WidgetColors.accent(MessageKind.PRIVATE))
             pushHashtag = switch(it, "Kanały #", settings.pushHashtag, WidgetColors.accent(MessageKind.HASHTAG))
             pushMention = switch(it, "Wzmianki @", settings.pushMentions, WidgetColors.accent(MessageKind.MENTION))
         })
 
-        // Odświeżanie
         content.addView(card("Odświeżanie") {
-            intervalLabel = TextView(this).apply { setTextColor(TEXT); textSize = 15f }
+            intervalLabel = TextView(this).apply { setTextColor(theme.text); textSize = 15f }
             it.addView(intervalLabel)
             interval = SeekBar(this).apply {
                 max = AppSettings.MAX_INTERVAL - AppSettings.MIN_INTERVAL
                 progress = settings.refreshSeconds - AppSettings.MIN_INTERVAL
-                progressTintList = android.content.res.ColorStateList.valueOf(GREEN)
-                thumbTintList = android.content.res.ColorStateList.valueOf(TEAL)
+                progressTintList = ColorStateList.valueOf(theme.accent)
+                thumbTintList = ColorStateList.valueOf(theme.accent)
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) = updateIntervalLabel()
                     override fun onStartTrackingTouch(s: SeekBar?) = Unit
@@ -127,10 +141,9 @@ class SettingsActivity : Activity() {
             }
             it.addView(interval)
             updateIntervalLabel()
-            note(it, "Jeden interwał dla wszystkiego. Licznik i przycisk ⟳ są na widgecie.")
+            note(it, "Jeden interwał dla wszystkiego. Na widgecie: licznik i ⟳ (odśwież teraz). 1× dotknięcie wiadomości – treść, 2× – ustawienia.")
         })
 
-        // Serwery API
         content.addView(card("Serwery API") {
             note(it, "Gdy API1 nie odpowiada, aplikacja przełącza się na API2, potem API3. Widget pokazuje to na czerwono.")
             servers.clear()
@@ -141,56 +154,336 @@ class SettingsActivity : Activity() {
 
         root.addView(Button(this).apply {
             text = "ZAPISZ"
-            setTextColor(Color.WHITE)
+            setTextColor(0xFF111B21.toInt())
             textSize = 16f
-            background = rounded(GREEN, dp(24).toFloat())
+            setTypeface(typeface, Typeface.BOLD)
+            background = rounded(theme.accent, dp(24).toFloat())
             setOnClickListener { save() }
-        }, LinearLayout.LayoutParams(MATCH_PARENT, dp(52)).apply { setMargins(dp(16), dp(8), dp(16), dp(16)) })
-        return root
+        }, LinearLayout.LayoutParams(MATCH_PARENT, dp(50)).apply { setMargins(dp(16), dp(8), dp(16), dp(14)) })
+
+        setContentView(root)
+        renderLists()
+    }
+
+    private fun toggleTheme() {
+        settings.darkTheme = !settings.darkTheme
+        MessageWidgetProvider.refreshAll(this)
+        build()
     }
 
     private fun updateIntervalLabel() {
         intervalLabel.text = "Interwał odświeżania: ${interval.progress + AppSettings.MIN_INTERVAL} s"
     }
 
+    // ───────────── listy ─────────────
+
+    private fun renderLists() {
+        val stored = MessageStore.read(this)
+        fun count(channel: String) = stored.count { it.channel.equals(channel, ignoreCase = true) }
+
+        hashtagList.removeAllViews()
+        settings.hashtagChannels.forEach { c ->
+            val n = count(c.name)
+            listRow(hashtagList, c.name, MessageKind.HASHTAG,
+                (if (c.secretHex.isBlank()) "klucz z nazwy" else "własny klucz ${c.secretHex.take(8)}…") + " · ✓ zapisany · wiadomości: $n") {
+                settings.hashtagChannels = settings.hashtagChannels - c
+                listsChanged("Usunięto ${c.name}")
+            }
+        }
+        if (settings.hashtagChannels.isEmpty()) emptyRow(hashtagList, "Brak kanałów #")
+
+        privateList.removeAllViews()
+        settings.privateChannels.forEach { c ->
+            val label = c.name.ifBlank { "PRV %02X".format(MeshCrypto.channelHash(MeshCrypto.unhex(c.secretHex) ?: ByteArray(1))) }
+            val n = count(c.name.ifBlank { label })
+            listRow(privateList, label, MessageKind.PRIVATE, "klucz ${c.secretHex.take(8)}… · ✓ zapisany · wiadomości: $n") {
+                settings.privateChannels = settings.privateChannels - c
+                listsChanged("Usunięto $label")
+            }
+        }
+        if (settings.privateChannels.isEmpty()) emptyRow(privateList, "Brak kanałów PRV")
+
+        contactList.removeAllViews()
+        settings.directContacts.forEach { c ->
+            val n = stored.count { it.kind == MessageKind.DIRECT && it.sender == c.name }
+            listRow(contactList, c.name, MessageKind.DIRECT, "klucz ${c.publicKeyHex.take(8).uppercase()}… · ✓ zapisany · wiadomości: $n") {
+                settings.directContacts = settings.directContacts - c
+                listsChanged("Usunięto ${c.name}")
+            }
+        }
+        if (settings.directContacts.isEmpty()) emptyRow(contactList, "Brak kontaktów")
+    }
+
+    private fun listRow(parent: LinearLayout, title: String, kind: MessageKind, subtitle: String, onDelete: () -> Unit) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        row.addView(View(this).apply {
+            background = GradientDrawable().apply { setColor(WidgetColors.accent(kind)); cornerRadius = dp(4).toFloat() }
+        }, LinearLayout.LayoutParams(dp(4), dp(34)).apply { marginEnd = dp(10) })
+        val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        text.addView(TextView(this).apply { this.text = title; setTextColor(theme.text); textSize = 15f; setTypeface(typeface, Typeface.BOLD) })
+        text.addView(TextView(this).apply { this.text = subtitle; setTextColor(theme.muted); textSize = 11f })
+        row.addView(text, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        row.addView(TextView(this).apply {
+            this.text = "✕"
+            setTextColor(theme.error)
+            textSize = 18f
+            setPadding(dp(12), dp(4), dp(4), dp(4))
+            setOnClickListener {
+                AlertDialog.Builder(this@SettingsActivity, dialogTheme())
+                    .setMessage("Usunąć: $title?")
+                    .setPositiveButton("Usuń") { _, _ -> onDelete() }
+                    .setNegativeButton("Anuluj", null)
+                    .show()
+            }
+        })
+        parent.addView(row)
+    }
+
+    private fun emptyRow(parent: LinearLayout, text: String) {
+        parent.addView(TextView(this).apply { this.text = text; setTextColor(theme.muted); textSize = 13f; setPadding(0, dp(4), 0, dp(4)) })
+    }
+
+    /** Lista zmieniona: zapis od razu, lista wiadomości od nowa, pobranie teraz. */
+    private fun listsChanged(message: String) {
+        MessageStore.clear(this)
+        renderLists()
+        toast(message)
+        Refresher.refreshNow(this) { runOnUiThread { if (!isFinishing) renderLists() } }
+    }
+
+    // ───────────── okienka dodawania ─────────────
+
+    private fun channelDialog(hashtag: Boolean) {
+        val box = dialogBox()
+        val name = field(box, if (hashtag) "Nazwa kanału (np. #katowice)" else "Nazwa (opcjonalnie)", "", if (hashtag) "#katowice" else "Ekipa")
+        val key = field(box, if (hashtag) "Klucz (opcjonalnie, 32/64 hex)" else "Klucz kanału (32/64 hex)", "", "0123…",
+            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+        dialogName = name; dialogKey = key; dialogChannel = true
+        qrRow(box, channel = true)
+        val info = note(box, "")
+        box.addView(smallButton("Pobierz nazwę z API") {
+            val k = key.text.toString().trim()
+            if (!MeshCrypto.isValidChannelKey(k)) { toast("Najpierw wpisz albo zeskanuj klucz"); return@smallButton }
+            info.text = "Szukam nazwy w API…"
+            Thread {
+                val found = Api(settings).channelName(k)
+                runOnUiThread {
+                    if (found != null) { name.setText(found); info.text = "✓ Nazwa z API: $found" }
+                    else info.text = "API nie zna nazwy tego kanału – wpisz ją ręcznie."
+                }
+            }.start()
+        })
+
+        AlertDialog.Builder(this, dialogTheme())
+            .setTitle(if (hashtag) "Dodaj kanał #" else "Dodaj kanał PRV")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Dodaj", null)
+            .setNegativeButton("Anuluj", null)
+            .create().apply {
+                setOnShowListener {
+                    getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val n = name.text.toString().trim()
+                        val k = key.text.toString().trim().lowercase()
+                        if (k.isNotEmpty() && !MeshCrypto.isValidChannelKey(k)) { toast("Klucz musi mieć 32 albo 64 znaki hex"); return@setOnClickListener }
+                        // Kanał z nazwą zaczynającą się od # trafia do listy #, pozostałe do PRV.
+                        val asHashtag = hashtag || n.startsWith("#")
+                        if (asHashtag) {
+                            val cfg = AppSettings.parseHashtagChannel(if (k.isEmpty()) n else "$n|$k")
+                            if (cfg == null) { toast("Wpisz nazwę kanału, np. #katowice"); return@setOnClickListener }
+                            settings.hashtagChannels = settings.hashtagChannels.filterNot { it.name.equals(cfg.name, true) } + cfg
+                            listsChanged("✓ Dodano kanał ${cfg.name}")
+                        } else {
+                            if (k.isEmpty()) { toast("Kanał PRV wymaga klucza"); return@setOnClickListener }
+                            val cfg = ChannelConfig(n, k)
+                            settings.privateChannels = settings.privateChannels.filterNot { it.secretHex == k } + cfg
+                            listsChanged("✓ Dodano kanał PRV ${n.ifBlank { k.take(8) }}")
+                        }
+                        dismiss()
+                    }
+                }
+                setOnDismissListener { dialogName = null; dialogKey = null }
+            }.show()
+    }
+
+    private fun contactDialog() {
+        val box = dialogBox()
+        val name = field(box, "Nazwa (opcjonalnie – można pobrać z API)", "", "Kolega")
+        val key = field(box, "Klucz publiczny (64 hex)", "", "64 znaki", InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+        dialogName = name; dialogKey = key; dialogChannel = false
+        qrRow(box, channel = false)
+        val info = note(box, "")
+        val fetch = {
+            val k = key.text.toString().trim()
+            if (!Regex("(?i)^[0-9a-f]{64}$").matches(k)) toast("Najpierw wpisz albo zeskanuj klucz publiczny")
+            else {
+                info.text = "Szukam nazwy w API…"
+                Thread {
+                    val found = Api(settings).nodeName(k)
+                    runOnUiThread {
+                        if (found != null) { name.setText(found); info.text = "✓ Nazwa z API: $found" }
+                        else info.text = "API nie zna tego węzła – wpisz nazwę ręcznie."
+                    }
+                }.start()
+            }
+        }
+        box.addView(smallButton("Pobierz nazwę z API") { fetch() })
+
+        AlertDialog.Builder(this, dialogTheme())
+            .setTitle("Dodaj kontakt DIRECT")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Dodaj", null)
+            .setNegativeButton("Anuluj", null)
+            .create().apply {
+                setOnShowListener {
+                    getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val cfg = AppSettings.parseContact("${name.text.toString().trim()}|${key.text.toString().trim()}")
+                        if (cfg == null) { toast("Klucz publiczny musi mieć 64 znaki hex"); return@setOnClickListener }
+                        settings.directContacts = settings.directContacts.filterNot { it.publicKeyHex == cfg.publicKeyHex } + cfg
+                        listsChanged("✓ Dodano kontakt ${cfg.name}")
+                        dismiss()
+                    }
+                }
+                setOnDismissListener { dialogName = null; dialogKey = null }
+            }.show()
+    }
+
+    private fun qrRow(parent: LinearLayout, channel: Boolean) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
+        row.addView(smallButton("QR ze zdjęcia") {
+            dialogChannel = channel
+            startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), REQ_QR)
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+        row.addView(smallButton("Wklej link") {
+            val clip = getSystemService(ClipboardManager::class.java).primaryClip
+            fillFromQr(clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty(), channel)
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        parent.addView(row)
+    }
+
+    @Deprecated("Activity API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_QR || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        val text = try { QrImport.decode(applicationContext, uri) } catch (_: Exception) { null }
+        if (text == null) toast("Nie znaleziono kodu QR na obrazie") else fillFromQr(text, dialogChannel)
+    }
+
+    private fun fillFromQr(text: String, channel: Boolean) {
+        val qr = MeshQr.parse(text, channel)
+        when {
+            qr == null -> toast("To nie jest kod MeshCore")
+            qr.channel != channel -> toast(if (qr.channel) "To kod kanału, nie kontaktu" else "To kod kontaktu, nie kanału")
+            else -> {
+                dialogKey?.setText(qr.key)
+                if (qr.name.isNotBlank()) dialogName?.setText(qr.name)
+                toast("✓ Wczytano z QR" + if (qr.name.isNotBlank()) ": ${qr.name}" else "")
+            }
+        }
+    }
+
+    // ───────────── mój węzeł ─────────────
+
+    private fun myNodeText() =
+        if (settings.myNodeName.isBlank()) "Mój węzeł: nazwa jeszcze nie pobrana"
+        else "Mój węzeł: ✓ ${settings.myNodeName}"
+
+    private fun fetchMyName() {
+        val key = directKey.text.toString().trim()
+        if (!MeshCrypto.isValidPrivateKey(key)) { toast("Klucz prywatny musi mieć 128 znaków hex"); return }
+        myNode.text = "Liczę klucz publiczny i pytam API…"
+        Thread {
+            val pub = MeshCrypto.hex(MeshCrypto.publicKey(MeshCrypto.unhex(key)!!))
+            val name = Api(settings).nodeName(pub)
+            runOnUiThread {
+                if (name != null) {
+                    settings.directPrivateKey = key
+                    settings.myNodeName = name
+                    if (mention.text.isBlank() || mention.text.toString() == "Pawel") mention.setText(name)
+                    myNode.text = "Mój węzeł: ✓ $name · ${pub.take(8).uppercase()}"
+                    toast("✓ Pobrano nazwę: $name")
+                } else {
+                    myNode.text = "API nie zna węzła ${pub.take(8).uppercase()}… – wyślij advert z radia i spróbuj ponownie."
+                }
+            }
+        }.start()
+    }
+
+    // ───────────── zapis ─────────────
+
+    private fun save() {
+        val key = directKey.text.toString().trim()
+        if (key.isNotEmpty() && !MeshCrypto.isValidPrivateKey(key)) { toast("Klucz prywatny musi mieć 128 znaków hex"); return }
+        if (key.lowercase() != settings.directPrivateKey) settings.myNodeName = ""
+        settings.mentionName = mention.text.toString()
+        settings.directPrivateKey = key
+        settings.pushDirect = pushDirect.isChecked
+        settings.pushHashtag = pushHashtag.isChecked
+        settings.pushPrivate = pushPrivate.isChecked
+        settings.pushMentions = pushMention.isChecked
+        settings.refreshSeconds = interval.progress + AppSettings.MIN_INTERVAL
+        settings.setServers(servers.mapIndexed { i, s -> s.text.toString().ifBlank { AppSettings.DEFAULT_SERVERS[i] } })
+
+        MessageStore.clear(this)
+        MessageWidgetProvider.refreshAll(this)
+        MessagePollingService.start(this, refreshNow = true)
+        toast("✓ Zapisano")
+        finish()
+    }
+
+    // ───────────── elementy UI ─────────────
+
+    private fun dialogTheme() =
+        if (theme.dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
+
+    private fun dialogBox() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), dp(4)) }
+
+    private fun headerButton(label: String, action: () -> Unit) = TextView(this).apply {
+        text = label
+        setTextColor(theme.headerText)
+        textSize = 22f
+        gravity = Gravity.CENTER
+        setPadding(dp(12), 0, dp(12), 0)
+        setOnClickListener { action() }
+    }
+
     private fun card(title: String, body: (LinearLayout) -> Unit): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(Color.WHITE, dp(12).toFloat())
-            elevation = dp(1).toFloat()
+            background = rounded(theme.card, dp(12).toFloat())
             setPadding(dp(16), dp(12), dp(16), dp(14))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) }
         }
         box.addView(TextView(this).apply {
             text = title
-            setTextColor(TEAL)
+            setTextColor(theme.accent)
             textSize = 14f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setPadding(0, 0, 0, dp(6))
         })
         body(box)
         return box
     }
 
-    private fun note(parent: LinearLayout, text: String) {
-        parent.addView(TextView(this).apply { this.text = text; setTextColor(MUTED); textSize = 12f; setPadding(0, 0, 0, dp(4)) })
-    }
+    private fun note(parent: LinearLayout, text: String): TextView =
+        TextView(this).apply { this.text = text; setTextColor(theme.muted); textSize = 12f; setPadding(0, dp(2), 0, dp(4)) }
+            .also { parent.addView(it) }
 
-    private fun field(
-        parent: LinearLayout, label: String?, value: String, hint: String,
-        type: Int = InputType.TYPE_CLASS_TEXT, multiline: Boolean = false
-    ): EditText {
-        if (label != null) parent.addView(TextView(this).apply { text = label; setTextColor(MUTED); textSize = 12f; setPadding(0, dp(6), 0, 0) })
+    private fun field(parent: LinearLayout, label: String?, value: String, hint: String, type: Int = 0): EditText {
+        if (label != null) parent.addView(TextView(this).apply { text = label; setTextColor(theme.muted); textSize = 12f; setPadding(0, dp(6), 0, 0) })
         val edit = EditText(this).apply {
             setText(value)
             this.hint = hint
-            setTextColor(TEXT)
-            setHintTextColor(0xFFB0BEC5.toInt())
+            setTextColor(theme.text)
+            setHintTextColor(theme.muted)
             textSize = 14f
-            inputType = if (multiline) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            else type or InputType.TYPE_CLASS_TEXT
-            if (multiline) { minLines = 3; gravity = Gravity.TOP or Gravity.START } else isSingleLine = true
-            backgroundTintList = android.content.res.ColorStateList.valueOf(GREEN)
+            inputType = InputType.TYPE_CLASS_TEXT or type
+            isSingleLine = true
+            backgroundTintList = ColorStateList.valueOf(theme.accent)
         }
         parent.addView(edit, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         return edit
@@ -200,119 +493,32 @@ class SettingsActivity : Activity() {
         val sw = Switch(this).apply {
             text = label
             isChecked = checked
-            setTextColor(TEXT)
+            setTextColor(theme.text)
             textSize = 15f
-            thumbTintList = android.content.res.ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(color, 0xFFECEFF1.toInt()))
+            thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(color, 0xFF8696A0.toInt()))
             setPadding(0, dp(8), 0, dp(8))
         }
         parent.addView(sw, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         return sw
     }
 
-    private fun qrButtons(parent: LinearLayout, channel: Boolean) {
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, 0) }
-        fun button(label: String, action: () -> Unit) = Button(this).apply {
-            text = label
-            setTextColor(TEAL)
-            textSize = 12f
-            isAllCaps = false
-            background = rounded(0xFFE7F8EE.toInt(), dp(18).toFloat())
-            setOnClickListener { action() }
-        }
-        row.addView(button("QR ze zdjęcia") { pickQr(channel) }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(8) })
-        row.addView(button("Wklej link meshcore://") { pasteQr(channel) }, LinearLayout.LayoutParams(0, dp(40), 1f))
-        parent.addView(row)
+    private fun smallButton(label: String, action: () -> Unit) = Button(this).apply {
+        text = label
+        setTextColor(theme.accent)
+        textSize = 13f
+        isAllCaps = false
+        background = rounded(theme.accentSoft, dp(18).toFloat())
+        setOnClickListener { action() }
+        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(40)).apply { topMargin = dp(6) }
     }
 
     private fun rounded(color: Int, radius: Float) = GradientDrawable().apply { setColor(color); cornerRadius = radius }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    // ───────────── QR ─────────────
-
-    private fun pickQr(channel: Boolean) {
-        qrForChannel = channel
-        startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), REQ_QR)
-    }
-
-    private fun pasteQr(channel: Boolean) {
-        val clip = getSystemService(ClipboardManager::class.java).primaryClip
-        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
-        applyQr(text, channel)
-    }
-
-    @Deprecated("Activity API")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_QR || resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
-        val text = try { QrImport.decode(applicationContext, uri) } catch (_: Exception) { null }
-        if (text == null) toast("Nie znaleziono kodu QR na obrazie") else applyQr(text, qrForChannel)
-    }
-
-    private fun applyQr(text: String, channel: Boolean) {
-        val qr = MeshQr.parse(text, channel)
-        when {
-            qr == null -> toast("To nie jest kod MeshCore")
-            qr.channel -> {
-                append(privateChannels, if (qr.name.isBlank()) qr.key else "${qr.name}|${qr.key}")
-                toast("Dodano kanał ${qr.name.ifBlank { "PRV" }} – naciśnij ZAPISZ")
-            }
-            else -> {
-                append(contacts, "${qr.name.ifBlank { qr.key.take(8).uppercase() }}|${qr.key}")
-                toast("Dodano kontakt ${qr.name} – naciśnij ZAPISZ")
-            }
-        }
-    }
-
-    private fun append(edit: EditText, line: String) {
-        val current = edit.text.toString().trimEnd()
-        edit.setText(if (current.isEmpty()) line else "$current\n$line")
-    }
-
-    // ───────────── zapis ─────────────
-
-    private fun save() {
-        val key = directKey.text.toString().trim()
-        if (key.isNotEmpty() && !MeshCrypto.isValidPrivateKey(key)) {
-            toast("Klucz prywatny musi mieć 128 znaków hex"); return
-        }
-        val badChannels = privateChannels.text.lines().filter { it.isNotBlank() && AppSettings.parsePrivateChannel(it) == null }
-        val badContacts = contacts.text.lines().filter { it.isNotBlank() && AppSettings.parseContact(it) == null }
-        if (badChannels.isNotEmpty()) { toast("Błędny klucz kanału: ${badChannels.first().take(30)}"); return }
-        if (badContacts.isNotEmpty()) { toast("Błędny klucz kontaktu: ${badContacts.first().take(30)}"); return }
-
-        settings.mentionName = mention.text.toString()
-        settings.directPrivateKey = key
-        settings.publicChannels = hashtags.text.lines()
-        settings.privateChannels = privateChannels.text.lines().mapNotNull(AppSettings::parsePrivateChannel)
-        settings.directContacts = contacts.text.lines().mapNotNull(AppSettings::parseContact)
-        settings.pushDirect = pushDirect.isChecked
-        settings.pushHashtag = pushHashtag.isChecked
-        settings.pushPrivate = pushPrivate.isChecked
-        settings.pushMentions = pushMention.isChecked
-        settings.refreshSeconds = interval.progress + AppSettings.MIN_INTERVAL
-        settings.setServers(servers.map { it.text.toString().ifBlank { "" } }
-            .mapIndexed { i, s -> s.ifBlank { AppSettings.DEFAULT_SERVERS[i] } })
-
-        // Nowa konfiguracja = lista od nowa (bez powiadomień o starych wiadomościach).
-        MessageStore.clear(this)
-        MessageWidgetProvider.refreshAll(this)
-        MessagePollingService.start(this, refreshNow = true)
-        toast("Zapisano")
-        finish()
-    }
-
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
     companion object {
         private const val REQ_QR = 7
-        private const val TEAL = 0xFF075E54.toInt()
-        private const val TEAL_DARK = 0xFF054D44.toInt()
-        private const val GREEN = 0xFF25D366.toInt()
-        private const val BG = 0xFFF0F2F5.toInt()
-        private const val TEXT = 0xFF111B21.toInt()
-        private const val MUTED = 0xFF667781.toInt()
     }
 }

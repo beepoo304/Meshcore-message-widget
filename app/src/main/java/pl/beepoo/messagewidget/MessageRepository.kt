@@ -3,9 +3,6 @@ package pl.beepoo.messagewidget
 import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.MessageDigest
 import java.time.Instant
 
 /**
@@ -21,7 +18,7 @@ class MessageRepository(private val settings: AppSettings) {
     /** [server] – serwer, który odpowiedział; [failed] – serwery, które w tym cyklu nie odpowiedziały. */
     class Result(val messages: List<MeshMessage>, val ok: Boolean, val server: String?, val failed: List<String>)
 
-    private val failedServers = LinkedHashSet<String>()
+    private val api = Api(settings)
 
     private class ChannelKey(val name: String, val kind: MessageKind, val secret: ByteArray, val hash: Int)
 
@@ -35,16 +32,15 @@ class MessageRepository(private val settings: AppSettings) {
         val known = runCatching { fetchChannelNames() }.onSuccess { anyOk = true }.getOrDefault(emptyMap())
         val localChannels = mutableListOf<ChannelKey>()
 
-        settings.publicChannels.forEach { channel ->
-            val apiName = known[channel.lowercase()]
-            if (apiName != null) {
+        settings.hashtagChannels.forEach { cfg ->
+            val apiName = known[cfg.name.removePrefix("#").lowercase()]
+            val derived = Api.hashtagKey(cfg.name)
+            val secret = MeshCrypto.unhex(cfg.secretHex) ?: derived
+            if (apiName != null && secret.contentEquals(derived)) {
                 collect { fetchHashtagChannel(apiName) }
             } else {
-                // Kanał nieznany serwerowi: klucz hashtagu = pierwsze 16 B SHA-256("#nazwa").
-                val name = "#$channel"
-                val secret = MessageDigest.getInstance("SHA-256")
-                    .digest(name.lowercase().toByteArray(Charsets.UTF_8)).copyOf(16)
-                localChannels += ChannelKey(name, MessageKind.HASHTAG, secret, MeshCrypto.channelHash(secret))
+                // Kanał nieznany serwerowi albo z własnym kluczem: lokalne odszyfrowanie.
+                localChannels += ChannelKey(cfg.name, MessageKind.HASHTAG, secret, MeshCrypto.channelHash(secret))
             }
         }
         settings.privateChannels.forEach { cfg ->
@@ -57,7 +53,7 @@ class MessageRepository(private val settings: AppSettings) {
         if (MeshCrypto.isValidPrivateKey(prvKey) && settings.directContacts.isNotEmpty()) {
             collect { fetchDirect(prvKey) }
         }
-        return Result(results, anyOk, activeServer.takeIf { anyOk }, failedServers.toList())
+        return Result(results, anyOk, Api.activeServer.takeIf { anyOk }, api.failed.toList())
     }
 
     // ───────────── kanały hashtag znane serwerowi ─────────────
@@ -235,49 +231,10 @@ class MessageRepository(private val settings: AppSettings) {
         Instant.parse(value).toEpochMilli()
     }.getOrElse { System.currentTimeMillis() }
 
-    /**
-     * Zapytanie z przełączaniem między trzema serwerami API: najpierw ostatni działający,
-     * potem kolejne z listy. Pierwszy, który odpowie, zostaje zapamiętany.
-     */
-    private fun get(path: String): String {
-        val servers = settings.servers
-        if (servers.isEmpty()) throw java.io.IOException("No API server")
-        val start = servers.indexOf(activeServer).coerceAtLeast(0)
-        var last: Exception? = null
-        for (i in servers.indices) {
-            val server = servers[(start + i) % servers.size]
-            try {
-                val body = request(AppSettings.baseUrl(server) + path)
-                activeServer = server
-                failedServers -= server
-                return body
-            } catch (e: Exception) {
-                last = e
-                failedServers += server
-            }
-        }
-        throw last ?: java.io.IOException("All API servers failed")
-    }
-
-    private fun request(endpoint: String): String {
-        val connection = URL(endpoint).openConnection() as HttpURLConnection
-        return try {
-            connection.connectTimeout = 8_000
-            connection.readTimeout = 10_000
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Cache-Control", "no-cache")
-            if (connection.responseCode !in 200..299) {
-                throw java.io.IOException("HTTP ${connection.responseCode}")
-            }
-            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
-    }
+    /** Zapytanie przez wspólnego klienta [Api] (trzy serwery z przełączaniem). */
+    private fun get(path: String): String = api.get(path)
 
     companion object {
-        /** Serwer, który ostatnio odpowiedział (pokazywany na widgecie). */
-        @Volatile var activeServer: String? = null
         private var cachedKey: String? = null
         private var cachedKeys: DirectKeys? = null
     }

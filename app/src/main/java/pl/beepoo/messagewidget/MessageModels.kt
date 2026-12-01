@@ -33,5 +33,6 @@ data class MeshMessage(
     }
 }
 
-data class PrivateChannelConfig(val name: String, val secretHex: String)
+/** Kanał: nazwa (np. "#bot" albo nazwa PRV) i klucz hex (dla # może być pusty). */
+data class ChannelConfig(val name: String, val secretHex: String)
 data class DirectContact(val name: String, val publicKeyHex: String)
