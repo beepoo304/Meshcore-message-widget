@@ -54,3 +54,8 @@ gradle assembleDebug
 GitHub Actions buduje APK przy każdym pushu. APK jest podpisane stałym kluczem z repo (`app/msgwidget-ci.p12`), więc każda nowa wersja instaluje się jako aktualizacja. Wersja to `0.3.<numer buildu>` i jest widoczna w aplikacji (⚙ → O aplikacji). Buildy z `main` trafiają też do Releases.
 
 Rozwiązania wzorowane na [MESHCORE-WIDGET-OBSERVER-x2](https://github.com/beepoo304/MESHCORE-WIDGET-OBSERVER-x2) i [M2](https://github.com/beepoo304/M2).
+
+
+## Instalacja i aktualizacje
+
+Wydania APK są podpisywane tym samym stałym kluczem CI zapisanym w prywatnym repozytorium (`app/msgwidget-ci.p12`). Nie zmieniaj tego pliku ani danych `signingConfigs.ci`, ponieważ kolejne APK muszą zachować ten sam podpis. Pierwsza instalacja wydania podpisanego tym kluczem wymaga usunięcia wcześniejszej instalacji podpisanej innym kluczem; kolejne wydania będą już instalowane jako aktualizacje.
