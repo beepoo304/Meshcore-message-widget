@@ -214,7 +214,7 @@ class MessageRepository(private val settings: AppSettings) {
     // ───────────── wspólne ─────────────
 
     private fun fetchPackets(type: Int): JSONArray =
-        JSONObject(get("/api/packets?type=$type&limit=200")).optJSONArray("packets") ?: JSONArray()
+        JSONObject(get("/api/packets?type=$type&limit=$PACKET_LIMIT")).optJSONArray("packets") ?: JSONArray()
 
     private fun decodedJson(packet: JSONObject): JSONObject? =
         packet.optJSONObject("decoded_json") ?: runCatching { JSONObject(packet.optString("decoded_json")) }.getOrNull()
@@ -235,6 +235,8 @@ class MessageRepository(private val settings: AppSettings) {
     private fun get(path: String): String = api.get(path)
 
     companion object {
+        /** Pakietów na odświeżenie (jak w MESHCORE-WIDGET-OBSERVER-x2); po odszyfrowaniu surowe pakiety nie są zapisywane. */
+        const val PACKET_LIMIT = 1000
         private var cachedKey: String? = null
         private var cachedKeys: DirectKeys? = null
     }
