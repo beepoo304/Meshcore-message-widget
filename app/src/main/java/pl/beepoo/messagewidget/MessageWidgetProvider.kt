@@ -65,7 +65,10 @@ class MessageWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        const val ACTION_WIDGET_TAP = "pl.beepoo.messagewidget.ACTION_WIDGET_TAP"\n        private const val DOUBLE_TAP_WINDOW_MS = 450L\n\n        private fun ids(context: Context): IntArray =
+        const val ACTION_WIDGET_TAP = "pl.beepoo.messagewidget.ACTION_WIDGET_TAP"
+        private const val DOUBLE_TAP_WINDOW_MS = 450L
+
+        private fun ids(context: Context): IntArray =
             AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, MessageWidgetProvider::class.java))
 
         /** Pełne odświeżenie: nagłówek, stopka i lista. */
