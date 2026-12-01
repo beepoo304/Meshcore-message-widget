@@ -1,32 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Wiersz jak czat w WhatsAppie: awatar, nadawca + godzina, etykieta źródła + treść. -->
+<!-- Wiersz jak czat w WhatsAppie: awatar | nadawca · etykieta · godzina / treść na całą szerokość. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/row_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:gravity="center_vertical"
+    android:gravity="top"
     android:orientation="horizontal"
-    android:paddingStart="10dp"
-    android:paddingEnd="12dp"
-    android:paddingTop="7dp"
-    android:paddingBottom="7dp">
+    android:paddingStart="8dp"
+    android:paddingEnd="10dp"
+    android:paddingTop="4dp"
+    android:paddingBottom="4dp">
 
     <TextView
         android:id="@+id/row_avatar"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
         android:background="@drawable/avatar_1"
         android:gravity="center"
         android:text="?"
         android:textColor="#FFFFFF"
-        android:textSize="17sp"
+        android:textSize="11sp"
         android:textStyle="bold" />
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:layout_marginStart="10dp"
+        android:layout_marginStart="6dp"
         android:orientation="vertical">
         <LinearLayout
             android:layout_width="match_parent"
@@ -39,51 +39,44 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="Nadawca"
-                android:textColor="#111B21"
-                android:textSize="15sp"
+                android:textColor="#E9EDEF"
+                android:textSize="13sp"
                 android:textStyle="bold"
                 android:maxLines="1"
                 android:ellipsize="end" />
             <TextView
-                android:id="@+id/row_time"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:text="12:00"
-                android:textColor="#667781"
-                android:textSize="11sp" />
-        </LinearLayout>
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-            <TextView
                 android:id="@+id/row_tag"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
                 android:background="@drawable/tag_hashtag"
-
-                android:paddingStart="5dp"
-                android:paddingEnd="5dp"
-                android:paddingTop="1dp"
-                android:paddingBottom="1dp"
+                android:maxWidth="72dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
                 android:text="#bot"
                 android:textColor="#FFFFFF"
-                android:textSize="10sp"
+                android:textSize="9sp"
                 android:textStyle="bold" />
             <TextView
-                android:id="@+id/row_text"
-                android:layout_width="0dp"
+                android:id="@+id/row_time"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginStart="6dp"
-                android:text="Treść wiadomości"
-                android:textColor="#667781"
-                android:textSize="13sp"
-                android:maxLines="2"
-                android:ellipsize="end" />
+                android:layout_marginStart="5dp"
+                android:text="12:00"
+                android:textColor="#8696A0"
+                android:textSize="10sp" />
         </LinearLayout>
+        <TextView
+            android:id="@+id/row_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="1dp"
+            android:text="Treść wiadomości"
+            android:textColor="#8696A0"
+            android:textSize="12sp"
+            android:maxLines="3"
+            android:ellipsize="end" />
     </LinearLayout>
 </LinearLayout>

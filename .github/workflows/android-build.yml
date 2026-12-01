@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -31,8 +31,23 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
+      - name: Name APK with version
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/MeshcoreMessageWidget-0.3.${{ github.run_number }}.apk"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: message-widget-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: MeshcoreMessageWidget-0.3.${{ github.run_number }}
+          path: dist/*.apk
+
+      # Jak w MESHCORE-WIDGET-OBSERVER-x2: każdy build z main jako release do pobrania na telefon.
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=build-${{ github.run_number }}
+          gh release create "$TAG" dist/*.apk --title "Meshcore message widget 0.3.${{ github.run_number }}" \
+            --notes "Build ${{ github.run_number }} z commita ${GITHUB_SHA::7}." --target "$GITHUB_SHA" --latest

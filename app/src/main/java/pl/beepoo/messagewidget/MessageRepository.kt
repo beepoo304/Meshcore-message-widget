@@ -3,8 +3,6 @@ package pl.beepoo.messagewidget
 import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 import java.time.Instant
 
@@ -21,7 +19,7 @@ class MessageRepository(private val settings: AppSettings) {
     /** [server] – serwer, który odpowiedział; [failed] – serwery, które w tym cyklu nie odpowiedziały. */
     class Result(val messages: List<MeshMessage>, val ok: Boolean, val server: String?, val failed: List<String>)
 
-    private val failedServers = LinkedHashSet<String>()
+    private val api = Api(settings)
 
     private class ChannelKey(val name: String, val kind: MessageKind, val secret: ByteArray, val hash: Int)
 
@@ -35,16 +33,15 @@ class MessageRepository(private val settings: AppSettings) {
         val known = runCatching { fetchChannelNames() }.onSuccess { anyOk = true }.getOrDefault(emptyMap())
         val localChannels = mutableListOf<ChannelKey>()
 
-        settings.publicChannels.forEach { channel ->
-            val apiName = known[channel.lowercase()]
-            if (apiName != null) {
+        settings.hashtagChannels.forEach { cfg ->
+            val apiName = known[cfg.name.removePrefix("#").lowercase()]
+            val derived = Api.hashtagKey(cfg.name)
+            val secret = MeshCrypto.unhex(cfg.secretHex) ?: derived
+            if (apiName != null && secret.contentEquals(derived)) {
                 collect { fetchHashtagChannel(apiName) }
             } else {
-                // Kanał nieznany serwerowi: klucz hashtagu = pierwsze 16 B SHA-256("#nazwa").
-                val name = "#$channel"
-                val secret = MessageDigest.getInstance("SHA-256")
-                    .digest(name.lowercase().toByteArray(Charsets.UTF_8)).copyOf(16)
-                localChannels += ChannelKey(name, MessageKind.HASHTAG, secret, MeshCrypto.channelHash(secret))
+                // Kanał nieznany serwerowi albo z własnym kluczem: lokalne odszyfrowanie.
+                localChannels += ChannelKey(cfg.name, MessageKind.HASHTAG, secret, MeshCrypto.channelHash(secret))
             }
         }
         settings.privateChannels.forEach { cfg ->
@@ -57,7 +54,7 @@ class MessageRepository(private val settings: AppSettings) {
         if (MeshCrypto.isValidPrivateKey(prvKey) && settings.directContacts.isNotEmpty()) {
             collect { fetchDirect(prvKey) }
         }
-        return Result(results, anyOk, activeServer.takeIf { anyOk }, failedServers.toList())
+        return Result(results, anyOk, Api.activeServer.takeIf { anyOk }, api.failed.toList())
     }
 
     // ───────────── kanały hashtag znane serwerowi ─────────────
@@ -126,8 +123,8 @@ class MessageRepository(private val settings: AppSettings) {
                         break
                     }
                 } else if (decoded.optString("decryptionStatus") == "decrypted") {
-                    // channelHash ma tylko 8 bitów. Bez MAC wolno zaufać wyłącznie dokładnej nazwie kanału,
-                    // nigdy pojedynczemu kandydatowi po samym skrócie – grozi to obcymi kanałami.
+                    // channelHash ma tylko 8 bitów. Bez MAC ufamy wyłącznie dokładnej nazwie kanału,
+                    // nigdy pojedynczemu kandydatowi po samym skrócie.
                     val apiChannel = apiName.removePrefix("#").trim()
                     val key = keys.firstOrNull {
                         apiChannel.isNotBlank() &&
@@ -226,8 +223,30 @@ class MessageRepository(private val settings: AppSettings) {
 
     // ───────────── wspólne ─────────────
 
-    private fun fetchPackets(type: Int): JSONArray =
-        JSONObject(get("/api/packets?type=$type&limit=200")).optJSONArray("packets") ?: JSONArray()
+    /**
+     * Jak pollBox w MESHCORE-WIDGET-OBSERVER-x2: pierwsze pobranie – [FULL_LIMIT], potem mała porcja
+     * [SMALL_LIMIT]; jeśli nie sięga do pakietów z poprzedniego pobrania (luka, np. Doze) – znowu pełne.
+     * Zapamiętywane są tylko hashe 30 najnowszych pakietów, surowe pakiety nie są zapisywane.
+     * Zwraca tylko pakiety nowe (nieprzetworzone wcześniej).
+     */
+    private fun fetchPackets(type: Int): JSONArray {
+        val seen = seenHashes[type].orEmpty()
+        fun load(limit: Int) = JSONObject(get("/api/packets?type=$type&limit=$limit")).optJSONArray("packets") ?: JSONArray()
+        fun hash(p: JSONObject?) = p?.optString("hash").orEmpty()
+        var packets = load(if (seen.isEmpty()) FULL_LIMIT else SMALL_LIMIT)
+        if (seen.isNotEmpty() && packets.length() >= SMALL_LIMIT &&
+            (0 until packets.length()).none { hash(packets.optJSONObject(it)) in seen }) {
+            packets = load(FULL_LIMIT)
+        }
+        seenHashes[type] = (0 until minOf(30, packets.length())).map { hash(packets.optJSONObject(it)) }
+            .filter(String::isNotEmpty).toSet()
+        val fresh = JSONArray()
+        for (i in 0 until packets.length()) {
+            val p = packets.optJSONObject(i) ?: continue
+            if (hash(p) !in seen) fresh.put(p)
+        }
+        return fresh
+    }
 
     private fun decodedJson(packet: JSONObject): JSONObject? =
         packet.optJSONObject("decoded_json") ?: runCatching { JSONObject(packet.optString("decoded_json")) }.getOrNull()
@@ -252,49 +271,19 @@ class MessageRepository(private val settings: AppSettings) {
             .getOrElse { System.currentTimeMillis() }
     }
 
-    /**
-     * Zapytanie z przełączaniem między trzema serwerami API: najpierw ostatni działający,
-     * potem kolejne z listy. Pierwszy, który odpowie, zostaje zapamiętany.
-     */
-    private fun get(path: String): String {
-        val servers = settings.servers
-        if (servers.isEmpty()) throw java.io.IOException("No API server")
-        val start = servers.indexOf(activeServer).coerceAtLeast(0)
-        var last: Exception? = null
-        for (i in servers.indices) {
-            val server = servers[(start + i) % servers.size]
-            try {
-                val body = request(AppSettings.baseUrl(server) + path)
-                activeServer = server
-                failedServers -= server
-                return body
-            } catch (e: Exception) {
-                last = e
-                failedServers += server
-            }
-        }
-        throw last ?: java.io.IOException("All API servers failed")
-    }
-
-    private fun request(endpoint: String): String {
-        val connection = URL(endpoint).openConnection() as HttpURLConnection
-        return try {
-            connection.connectTimeout = 8_000
-            connection.readTimeout = 10_000
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Cache-Control", "no-cache")
-            if (connection.responseCode !in 200..299) {
-                throw java.io.IOException("HTTP ${connection.responseCode}")
-            }
-            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
-    }
+    /** Zapytanie przez wspólnego klienta [Api] (trzy serwery z przełączaniem). */
+    private fun get(path: String): String = api.get(path)
 
     companion object {
-        /** Serwer, który ostatnio odpowiedział (pokazywany na widgecie). */
-        @Volatile var activeServer: String? = null
+        /** Jak w MESHCORE-WIDGET-OBSERVER-x2: 500 DIRECT + 500 kanałowych = maks. 1000 pakietów na odświeżenie. */
+        const val FULL_LIMIT = 500
+        const val SMALL_LIMIT = 20
+
+        /** Hashe najnowszych pakietów z poprzedniego pobrania, osobno dla typu 2 (DIRECT) i 5 (kanały). */
+        private val seenHashes = java.util.concurrent.ConcurrentHashMap<Int, Set<String>>()
+
+        /** Po zmianie kanałów/kluczy: następne pobranie znowu pełne. */
+        fun resetSeen() = seenHashes.clear()
         private var cachedKey: String? = null
         private var cachedKeys: DirectKeys? = null
     }

@@ -11,25 +11,18 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Usługa pierwszoplanowa tykająca co sekundę – jak MonitorService w MESHCORE-WIDGET-OBSERVER-x2:
- * odlicza globalny interwał (pokazany na widgecie), po jego upływie pobiera wiadomości,
- * zapisuje je, wysyła PUSH i odświeża widget. ACTION_REFRESH = odśwież teraz (ikona ⟳ na widgecie).
+ * odświeża licznik na widgecie i po upływie globalnego interwału uruchamia [Refresher].
  */
 class MessagePollingService : Service() {
     private val handler = Handler(Looper.getMainLooper())
-    private val executor = Executors.newSingleThreadExecutor()
-    private val polling = AtomicBoolean(false)
-    private val forceRefresh = AtomicBoolean(false)
 
     private val tick = object : Runnable {
         override fun run() {
             val now = System.currentTimeMillis()
-            // Żądanie odświeżenia pozostaje w kolejce także wtedy, gdy poprzedni polling jeszcze trwa.
-            if (!polling.get() && (forceRefresh.getAndSet(false) || now >= nextRefreshAtMs)) poll()
+            if (!Refresher.busy && now >= Refresher.nextRefreshAtMs) Refresher.refreshNow(this@MessagePollingService)
             else MessageWidgetProvider.updateHeader(this@MessagePollingService)
             handler.postDelayed(this, 1_000L - now % 1_000L)
         }
@@ -43,7 +36,7 @@ class MessagePollingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_REFRESH) forceRefresh.set(true)
+        if (intent?.action == ACTION_REFRESH) Refresher.nextRefreshAtMs = 0L
         handler.removeCallbacks(tick)
         handler.post(tick)
         return START_STICKY
@@ -52,35 +45,10 @@ class MessagePollingService : Service() {
     override fun onDestroy() {
         running = false
         handler.removeCallbacks(tick)
-        executor.shutdownNow()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
-
-    private fun poll() {
-        if (!polling.compareAndSet(false, true)) return
-        busy = true
-        MessageWidgetProvider.updateHeader(this)
-        executor.execute {
-            val settings = AppSettings(this)
-            try {
-                val firstRun = !MessageStore.hasHistory(this)
-                val result = MessageRepository(settings).fetchMessages()
-                val fresh = MessageStore.merge(this, result.messages)
-                MessageStore.setStatus(this, result.ok, result.server, result.failed)
-                // Pierwsze pobranie po instalacji/zmianie ustawień wypełnia listę bez zalewu powiadomień.
-                if (!firstRun) Notifier.notifyNew(this, settings, fresh)
-            } catch (_: Exception) {
-                MessageStore.setStatus(this, false, null, settings.servers)
-            } finally {
-                nextRefreshAtMs = System.currentTimeMillis() + settings.refreshSeconds * 1_000L
-                busy = false
-                polling.set(false)
-                handler.post { MessageWidgetProvider.refreshAll(this) }
-            }
-        }
-    }
 
     private fun createServiceChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -94,7 +62,7 @@ class MessagePollingService : Service() {
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID)
         else @Suppress("DEPRECATION") Notification.Builder(this)
         val open = PendingIntent.getActivity(
-            this, 1, Intent(this, SettingsActivity::class.java),
+            this, 1, Intent(this, MessagesActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return builder
@@ -113,17 +81,6 @@ class MessagePollingService : Service() {
 
         @Volatile var running = false
             private set
-        @Volatile var busy = false
-            private set
-        @Volatile private var nextRefreshAtMs = 0L
-
-        /** Sekundy do następnego odświeżenia (licznik na widgecie). */
-        fun remainingSeconds(context: Context): Long {
-            if (busy) return 0L
-            val interval = AppSettings(context).refreshSeconds.toLong()
-            if (nextRefreshAtMs == 0L) return interval
-            return ((nextRefreshAtMs - System.currentTimeMillis() + 999) / 1_000).coerceIn(0, interval)
-        }
 
         fun start(context: Context, refreshNow: Boolean = false) {
             val intent = Intent(context, MessagePollingService::class.java)
