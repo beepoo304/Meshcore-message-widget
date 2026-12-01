@@ -45,22 +45,6 @@
                 android:maxLines="1"
                 android:ellipsize="end" />
             <TextView
-                android:id="@+id/row_tag"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/tag_hashtag"
-                android:maxWidth="112dp"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:ellipsize="end"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:text="#bot"
-                android:textColor="#FFFFFF"
-                android:textSize="9sp"
-                android:textStyle="bold" />
-            <TextView
                 android:id="@+id/row_time"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -69,6 +53,22 @@
                 android:textColor="#8696A0"
                 android:textSize="10sp" />
         </LinearLayout>
+        <TextView
+            android:id="@+id/row_tag"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="1dp"
+            android:background="@drawable/tag_hashtag"
+            android:maxWidth="160dp"
+            android:maxLines="1"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:text="#bot"
+            android:textColor="#FFFFFF"
+            android:textSize="9sp"
+            android:textStyle="bold" />
         <TextView
             android:id="@+id/row_text"
             android:layout_width="match_parent"
