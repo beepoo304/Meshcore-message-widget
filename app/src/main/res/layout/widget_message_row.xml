@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingTop="4dp"
+    android:paddingBottom="5dp">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/message_source"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="#channel"
+            android:textColor="#67B7FF"
+            android:textStyle="bold"
+            android:textSize="10sp" />
+        <TextView
+            android:id="@+id/message_sender"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="end"
+            android:text="Sender"
+            android:textColor="#9AA8B8"
+            android:textSize="10sp" />
+    </LinearLayout>
+    <TextView
+        android:id="@+id/message_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:maxLines="2"
+        android:ellipsize="end"
+        android:text="Message text"
+        android:textColor="#F2F5F8"
+        android:textSize="12sp" />
+</LinearLayout>
