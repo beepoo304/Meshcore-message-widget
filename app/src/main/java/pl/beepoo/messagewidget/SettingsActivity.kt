@@ -165,6 +165,7 @@ class SettingsActivity : Activity() {
             setOnClickListener { save() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, dp(50)).apply { setMargins(dp(16), dp(8), dp(16), dp(14)) })
 
+        applySystemBarsPadding(root, header)
         setContentView(root)
         renderLists()
     }

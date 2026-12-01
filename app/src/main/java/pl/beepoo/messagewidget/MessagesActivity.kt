@@ -93,6 +93,7 @@ class MessagesActivity : Activity() {
             emptyView = null
         }
         root.addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        applySystemBarsPadding(root, header)
         setContentView(root)
         reload()
     }
