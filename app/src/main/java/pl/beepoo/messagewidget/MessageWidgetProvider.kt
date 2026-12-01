@@ -29,43 +29,7 @@ class MessageWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == ACTION_WIDGET_TAP) {
-            val now = SystemClock.elapsedRealtime()
-            val previous = lastTapTime
-            if (previous != 0L && now - previous <= DOUBLE_TAP_WINDOW_MS) {
-                pendingSingleTap?.let { tapHandler.removeCallbacks(it) }
-                pendingSingleTap = null
-                pendingTapResult?.finish()
-                pendingTapResult = null
-                lastTapTime = 0L
-                context.startActivity(
-                    Intent(context, MessagesActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                )
-            } else {
-                lastTapTime = now
-                pendingTapResult?.finish()
-                val result = goAsync()
-                pendingTapResult = result
-                val appContext = context.applicationContext
-                val task = Runnable {
-                    if (pendingTapResult === result) {
-                        pendingTapResult = null
-                        pendingSingleTap = null
-                        lastTapTime = 0L
-                        if (!MessagePollingService.running) MessagePollingService.start(appContext)
-                        Refresher.refreshNow(appContext, result)
-                    } else {
-                        result.finish()
-                    }
-                }
-                pendingSingleTap = task
-                tapHandler.postDelayed(task, DOUBLE_TAP_WINDOW_MS)
-            }
-            return
-        }
         if (intent.action == MessagePollingService.ACTION_REFRESH) {
-            // Dotknięcie widgetu: Android pozwala wtedy uruchomić usługę z tła; pobranie od razu w odbiorniku.
             if (!MessagePollingService.running) MessagePollingService.start(context)
             Refresher.refreshNow(context, goAsync())
             return
@@ -74,13 +38,6 @@ class MessageWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        const val ACTION_WIDGET_TAP = "pl.beepoo.messagewidget.ACTION_WIDGET_TAP"
-        private const val DOUBLE_TAP_WINDOW_MS = 350L
-        private val tapHandler = Handler(Looper.getMainLooper())
-        @Volatile private var lastTapTime = 0L
-        private var pendingSingleTap: Runnable? = null
-        private var pendingTapResult: PendingResult? = null
-
         private fun ids(context: Context): IntArray =
             AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, MessageWidgetProvider::class.java))
 
@@ -111,9 +68,13 @@ class MessageWidgetProvider : AppWidgetProvider() {
         }
 
         private fun tapIntent(context: Context, request: Int): PendingIntent =
-            PendingIntent.getBroadcast(
+            PendingIntent.getActivity(
                 context, request,
-                Intent(context, MessageWidgetProvider::class.java).setAction(ACTION_WIDGET_TAP),
+                Intent(context, TapActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                ),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
@@ -133,7 +94,7 @@ class MessageWidgetProvider : AppWidgetProvider() {
             views.setRemoteAdapter(R.id.widget_list, adapter)
             views.setEmptyView(R.id.widget_list, R.id.widget_empty)
 
-            // Odbiornik rozpoznaje pojedyncze i podwójne dotknięcie bez pośredniej Activity.
+            // Niewidoczna TapActivity rozpoznaje pojedyncze i podwójne dotknięcie.
             val tap = tapIntent(context, 12)
             views.setOnClickPendingIntent(R.id.widget_root, tap)
             views.setOnClickPendingIntent(R.id.widget_title, tap)
