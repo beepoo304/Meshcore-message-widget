@@ -39,10 +39,12 @@ object MessageStore {
     fun merge(context: Context, incoming: List<MeshMessage>): List<MeshMessage> {
         if (incoming.isEmpty()) return emptyList()
         val old = read(context)
-        val oldIds = old.mapTo(HashSet()) { it.id }
-        val fresh = incoming.distinctBy(MeshMessage::id).filter { it.id !in oldIds }
+        fun identity(message: MeshMessage) = "${message.kind.name}|${message.channel}|${message.id}"
+        val oldIds = old.mapTo(HashSet(), ::identity)
+        val fresh = incoming.distinctBy(::identity).filter { identity(it) !in oldIds }
         if (fresh.isEmpty()) return emptyList()
-        val merged = (fresh + old).sortedByDescending(MeshMessage::timestamp).take(MAX_MESSAGES)
+        val merged = (fresh + old).distinctBy(::identity)
+            .sortedByDescending(MeshMessage::timestamp).take(MAX_MESSAGES)
         val array = JSONArray()
         merged.forEach { m ->
             array.put(JSONObject()

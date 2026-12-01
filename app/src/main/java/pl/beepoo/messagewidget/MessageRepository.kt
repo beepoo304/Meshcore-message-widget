@@ -84,17 +84,19 @@ class MessageRepository(private val settings: AppSettings) {
             for (index in 0 until messages.length()) {
                 val item = messages.optJSONObject(index) ?: continue
                 val text = item.optString("text").trim()
-                if (text.isEmpty()) continue
+                if (text.isEmpty() || !mentions(text)) continue
+                val sender = item.optString("sender").ifBlank { "Unknown" }
+                val timestamp = item.optString("timestamp")
                 val id = item.optString("packetHash").ifBlank {
-                    item.optString("packetId").ifBlank { "$hash-$index-${item.optString("timestamp")}" }
+                    item.optString("packetId").ifBlank { stableId("$hash|$sender|$timestamp|$text") }
                 }
                 add(MeshMessage(
                     id = id,
-                    kind = if (mentions(text)) MessageKind.MENTION else MessageKind.HASHTAG,
+                    kind = MessageKind.MENTION,
                     channel = hash,
-                    sender = item.optString("sender").ifBlank { "Unknown" },
+                    sender = sender,
                     text = text,
-                    timestamp = parseTimestamp(item.optString("timestamp"))
+                    timestamp = parseTimestamp(timestamp)
                 ))
             }
         }
@@ -124,8 +126,13 @@ class MessageRepository(private val settings: AppSettings) {
                         break
                     }
                 } else if (decoded.optString("decryptionStatus") == "decrypted") {
-                    // Serwer zna klucz i podał treść – przypisz do kanału z listy (po nazwie albo jedyny pasujący skrót).
-                    val key = keys.firstOrNull { it.name.equals(apiName, ignoreCase = true) } ?: keys.singleOrNull()
+                    // channelHash ma tylko 8 bitów. Bez MAC wolno zaufać wyłącznie dokładnej nazwie kanału,
+                    // nigdy pojedynczemu kandydatowi po samym skrócie – grozi to obcymi kanałami.
+                    val apiChannel = apiName.removePrefix("#").trim()
+                    val key = keys.firstOrNull {
+                        apiChannel.isNotBlank() &&
+                            it.name.removePrefix("#").trim().equals(apiChannel, ignoreCase = true)
+                    }
                     if (key != null) {
                         val (sender, text) = senderAndText(decoded)
                         found = Triple(key, sender, text)
@@ -133,10 +140,12 @@ class MessageRepository(private val settings: AppSettings) {
                 }
                 val (key, sender, text) = found ?: continue
                 if (text.isBlank()) continue
+                // Kanały # pokazują wyłącznie wiadomości zawierające wzmiankę o użytkowniku.
+                if (key.kind == MessageKind.HASHTAG && !mentions(text)) continue
                 // Nazwa kanału z API, potem z listy/QR, w ostateczności skrót kanału.
                 val channel = apiName.ifBlank { key.name }.ifBlank { "%02X".format(hash) }
                 add(MeshMessage(
-                    id = packet.optString("hash").ifBlank { packet.optString("id") },
+                    id = packet.optString("hash").ifBlank { packet.optString("id") }.ifBlank { stableId(packet.toString()) },
                     kind = if (mentions(text)) MessageKind.MENTION else key.kind,
                     channel = channel,
                     sender = sender,
@@ -178,7 +187,7 @@ class MessageRepository(private val settings: AppSettings) {
                     }
                     if (text.isBlank()) break
                     add(MeshMessage(
-                        id = packet.optString("hash").ifBlank { packet.optString("id") },
+                        id = packet.optString("hash").ifBlank { packet.optString("id") }.ifBlank { stableId(packet.toString()) },
                         kind = MessageKind.DIRECT,
                         channel = "",
                         sender = contact.name,
@@ -231,9 +240,17 @@ class MessageRepository(private val settings: AppSettings) {
         return pattern.containsMatchIn(text)
     }
 
-    private fun parseTimestamp(value: String): Long = runCatching {
-        Instant.parse(value).toEpochMilli()
-    }.getOrElse { System.currentTimeMillis() }
+    private fun stableId(value: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    private fun parseTimestamp(value: String): Long {
+        val numeric = value.trim().toLongOrNull()
+        if (numeric != null) return if (numeric < 100_000_000_000L) numeric * 1_000L else numeric
+        return runCatching { Instant.parse(value).toEpochMilli() }
+            .getOrElse { System.currentTimeMillis() }
+    }
 
     /**
      * Zapytanie z przełączaniem między trzema serwerami API: najpierw ostatni działający,

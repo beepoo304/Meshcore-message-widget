@@ -25,7 +25,15 @@ class MessageListService : RemoteViewsService() {
         override fun getCount() = items.size
         override fun getLoadingView(): RemoteViews? = null
         override fun getViewTypeCount() = 1
-        override fun getItemId(position: Int) = items.getOrNull(position)?.id?.hashCode()?.toLong() ?: position.toLong()
+        override fun getItemId(position: Int): Long {
+            val message = items.getOrNull(position) ?: return position.toLong()
+            // 64-bit stable ID (zamiast 32-bit String.hashCode). Kolizje mogły przywracać
+            // pozycję ListView do niewłaściwego wiersza podczas odświeżania danych.
+            val key = "${message.kind.name}|${message.channel}|${message.id}"
+            var hash = -3750763034362895579L // FNV-1a offset basis
+            key.forEach { char -> hash = (hash xor char.code.toLong()) * 1099511628211L }
+            return hash
+        }
         override fun hasStableIds() = true
 
         override fun getViewAt(position: Int): RemoteViews {

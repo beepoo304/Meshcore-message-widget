@@ -23,11 +23,13 @@ class MessagePollingService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
     private val polling = AtomicBoolean(false)
+    private val forceRefresh = AtomicBoolean(false)
 
     private val tick = object : Runnable {
         override fun run() {
             val now = System.currentTimeMillis()
-            if (!polling.get() && now >= nextRefreshAtMs) poll()
+            // Żądanie odświeżenia pozostaje w kolejce także wtedy, gdy poprzedni polling jeszcze trwa.
+            if (!polling.get() && (forceRefresh.getAndSet(false) || now >= nextRefreshAtMs)) poll()
             else MessageWidgetProvider.updateHeader(this@MessagePollingService)
             handler.postDelayed(this, 1_000L - now % 1_000L)
         }
@@ -41,9 +43,7 @@ class MessagePollingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_REFRESH || intent?.action == null || nextRefreshAtMs == 0L) {
-            nextRefreshAtMs = 0L
-        }
+        if (intent?.action == ACTION_REFRESH) forceRefresh.set(true)
         handler.removeCallbacks(tick)
         handler.post(tick)
         return START_STICKY
