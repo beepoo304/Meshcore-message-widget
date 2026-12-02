@@ -15,7 +15,8 @@ Każda wiadomość ma awatar z inicjałem nadawcy, nazwę nadawcy, godzinę, tre
 | `@Pawel · #kanał` | pomarańczowy | wzmianka o Tobie w jednym z kanałów z Twojej listy |
 
 W nagłówku widgetu jest licznik do następnego odświeżenia (np. `07s`) i ikona ⟳.
-Dotknięcie ikony odświeża od razu, a w trakcie pobierania ikona się kręci.
+Jedno dotknięcie widgetu odświeża od razu, a w trakcie pobierania ikona się kręci.
+Dwa szybkie dotknięcia otwierają ustawienia.
 
 Stopka pokazuje, z którego API pochodzą dane. Gdy serwer nie odpowiada, pojawia się czerwony komunikat,
 np. `✕ API1 padło → zmieniono na API2`, albo `✕ Wszystkie API padły`.
