@@ -18,7 +18,7 @@ class MessageListService : RemoteViewsService() {
         override fun onCreate() = Unit
         override fun onDataSetChanged() {
             val settings = AppSettings(context)
-            items = MessageStore.read(context).take(50)
+            items = MessageStore.read(context)
             mention = settings.mentionName
             theme = UiTheme.of(settings)
         }
