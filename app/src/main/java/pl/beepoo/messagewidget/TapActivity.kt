@@ -9,12 +9,9 @@ import android.view.MotionEvent
 
 /**
  * Niewidoczna obsługa gestów widgetu:
- * 1× dotknięcie – odświeżenie od razu,
- * 2× dotknięcie w krótkim odstępie – otwarcie ustawień.
- *
- * Po pierwszym dotknięciu to przezroczyste okno leży nad ekranem głównym, więc drugie
- * dotknięcie trafia zwykle w nie, a nie w widget. Dlatego drugi tap to dotyk okna
- * albo ponowne uruchomienie z widgetu ([onNewIntent]).
+ * 1× dotknięcie widgetu – odświeżenie,
+ * 2× dotknięcie – otwarcie głównego ekranu aplikacji.
+ * Dotknięcie konkretnej wiadomości otwiera ekran aplikacji z jej zaznaczeniem.
  */
 class TapActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
@@ -23,6 +20,13 @@ class TapActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        val messageId = intent.getStringExtra(MessagesActivity.EXTRA_MESSAGE_ID)
+        if (!messageId.isNullOrBlank()) {
+            openMessages(messageId)
+            return
+        }
+
         sendBroadcast(
             Intent(this, MessageWidgetProvider::class.java)
                 .setAction(MessagePollingService.ACTION_REFRESH)
@@ -33,22 +37,24 @@ class TapActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        openSettings()
+        openMessages(intent.getStringExtra(MessagesActivity.EXTRA_MESSAGE_ID))
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) openSettings()
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) openMessages(null)
         return true
     }
 
-    private fun openSettings() {
+    private fun openMessages(messageId: String?) {
         if (handled) return
         handled = true
         handler.removeCallbacks(close)
-        startActivity(
-            Intent(this, SettingsActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        )
+        val launchIntent = Intent(this, MessagesActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (!messageId.isNullOrBlank()) {
+            launchIntent.putExtra(MessagesActivity.EXTRA_MESSAGE_ID, messageId)
+        }
+        startActivity(launchIntent)
         closeQuietly()
     }
 
