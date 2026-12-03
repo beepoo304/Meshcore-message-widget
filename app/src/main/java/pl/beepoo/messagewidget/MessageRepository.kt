@@ -155,7 +155,7 @@ class MessageRepository(
     }
 
     private fun fetchGroupPackets(local: List<ChannelKey>): List<MeshMessage> {
-        val packets = fetchPackets(5)
+        val packets = fetchPackets(5, scanAllPages = true)
         return buildList {
             for (index in 0 until packets.length()) {
                 val packet = packets.optJSONObject(index) ?: continue
@@ -287,7 +287,7 @@ class MessageRepository(
      * do pierwszego znanego hasha; po przerwie pobiera wszystkie strony pomiędzy.
      * Jeśli API ignoruje offset, duplikaty strony zatrzymują pętlę bez zapętlenia.
      */
-    private fun fetchPackets(type: Int): JSONArray {
+    private fun fetchPackets(type: Int, scanAllPages: Boolean = false): JSONArray {
         val knownHashes = MessageStore.packetHashes(context, type)
         val seenInRun = HashSet<String>()
         val receivedHashes = mutableListOf<String>()
@@ -320,11 +320,11 @@ class MessageRepository(
                 }
             }
 
-            if (foundKnownPacket || packets.length() < HISTORY_PAGE_SIZE || pageUnique == 0) break
+            if ((!scanAllPages && foundKnownPacket) || packets.length() < HISTORY_PAGE_SIZE || pageUnique == 0) break
             offset += packets.length()
         }
 
-        MessageStore.rememberPacketHashes(context, type, receivedHashes)
+        if (!scanAllPages) MessageStore.rememberPacketHashes(context, type, receivedHashes)
         return fresh
     }
 
