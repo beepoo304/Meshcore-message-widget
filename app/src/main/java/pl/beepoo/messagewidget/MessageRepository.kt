@@ -9,9 +9,8 @@ import java.time.Instant
 
 /**
  * Pobiera wiadomości z API CoreScope:
- * - wszystkie wiadomości z kanałów hashtag i prywatnych,
- * - DIRECT odszyfrowany kluczem użytkownika i kluczami kontaktów,
- * - wzmianki oznacza osobnym typem, ale nie filtruje nimi historii.
+ * - kanały hashtag i prywatne: wyłącznie wiadomości zawierające wzmiankę o użytkowniku,
+ * - DIRECT odszyfrowany kluczem użytkownika i kluczami kontaktów.
  *
  * API udostępnia bieżące okno pakietów. Hashe pakietów są utrwalane w SQLite,
  * dzięki czemu restart procesu nie powoduje ponownego przetwarzania tej samej porcji.
@@ -106,7 +105,7 @@ class MessageRepository(
         return map
     }
 
-    /** Kanał hashtag pobierany stronicami; wzmianka zmienia etykietę, nie widoczność. */
+    /** Kanał hashtag pobierany stronicami; zapisujemy wyłącznie wiadomości ze wzmianką. */
     private fun fetchHashtagChannel(hash: String): List<MeshMessage> {
         val result = mutableListOf<MeshMessage>()
         val seenInRun = HashSet<String>()
@@ -123,7 +122,7 @@ class MessageRepository(
             for (index in 0 until messages.length()) {
                 val item = messages.optJSONObject(index) ?: continue
                 val text = item.optString("text").trim()
-                if (text.isEmpty()) continue
+                if (text.isEmpty() || !mentions(text)) continue
                 val sender = item.optString("sender").ifBlank { "Unknown" }
                 val timestamp = item.optString("timestamp")
                 val id = item.optString("packetHash").ifBlank {
@@ -139,7 +138,7 @@ class MessageRepository(
                 }
                 result += MeshMessage(
                     id = id,
-                    kind = if (mentions(text)) MessageKind.MENTION else MessageKind.HASHTAG,
+                    kind = MessageKind.MENTION,
                     channel = hash,
                     sender = sender,
                     text = text,
@@ -190,12 +189,12 @@ class MessageRepository(
                 }
 
                 val (key, sender, text) = found ?: continue
-                if (text.isBlank()) continue
+                if (text.isBlank() || !mentions(text)) continue
                 val channel = apiName.ifBlank { key.name }.ifBlank { "%02X".format(hash) }
                 add(
                     MeshMessage(
                         id = packetIdentity(packet),
-                        kind = if (mentions(text)) MessageKind.MENTION else key.kind,
+                        kind = MessageKind.MENTION,
                         channel = channel,
                         sender = sender,
                         text = text,
