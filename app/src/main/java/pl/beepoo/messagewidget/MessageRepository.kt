@@ -189,12 +189,13 @@ class MessageRepository(
                 }
 
                 val (key, sender, text) = found ?: continue
-                if (text.isBlank() || !mentions(text)) continue
+                if (text.isBlank()) continue
+                if (key.kind == MessageKind.HASHTAG && !mentions(text)) continue
                 val channel = apiName.ifBlank { key.name }.ifBlank { "%02X".format(hash) }
                 add(
                     MeshMessage(
                         id = packetIdentity(packet),
-                        kind = MessageKind.MENTION,
+                        kind = if (mentions(text)) MessageKind.MENTION else key.kind,
                         channel = channel,
                         sender = sender,
                         text = text,
