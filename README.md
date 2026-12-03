@@ -1,50 +1,31 @@
 # Meshcore message widget
 
-Widget na ekran główny Androida w stylu WhatsAppa, który pokazuje wiadomości z sieci **MeshCore**
-pobierane z API CoreScope.
+Widget Androida pokazujący historię wiadomości MeshCore z API CoreScope.
 
-## Co pokazuje widget
+## Wiadomości
 
-Każda wiadomość ma awatar z inicjałem nadawcy, nazwę nadawcy, godzinę, treść oraz kolorową etykietę źródła:
+- **DIRECT** – wiadomości prywatne odszyfrowane kluczem prywatnym użytkownika i kluczami kontaktów.
+- **Kanały hashtag** – wszystkie wiadomości z kanałów na liście; wzmianki `@Pawel` są oznaczane osobną etykietą, ale pozostałe wiadomości nie są ukrywane.
+- **Kanały PRV** – wiadomości odszyfrowane lokalnie kluczem kanału.
+- Historia jest sortowana od najnowszych i przechowywana w SQLite bez limitu 100 rekordów.
+- Przy pierwszym uruchomieniu aplikacja pobiera dostępne okno historii z API (do 500 pakietów danego typu / 500 wiadomości kanału).
+- Przy kolejnych odświeżeniach pobierane jest pełne bieżące okno API. Utrwalone hashe pakietów oraz klucz wiadomości zapobiegają ponownemu dodawaniu tych samych rekordów.
+- Historia jest dostępna offline i przetrwa zamknięcie aplikacji oraz restart telefonu.
+- Przy aktualizacji istniejąca historia z SharedPreferences `messages_v3` jest automatycznie migrowana do SQLite.
 
-| Etykieta | Kolor | Źródło |
-|---|---|---|
-| `DIRECT` | zielony | wiadomość prywatna do Ciebie, odszyfrowana Twoim kluczem prywatnym |
-| `#bot`, `#katowice`, … | niebieski | kanał hashtag z Twojej listy; nazwa kanału pochodzi z API |
-| `PRV Nazwa` | fioletowy | kanał prywatny dodany po kluczu albo z kodu QR |
-| `@Pawel · #kanał` | pomarańczowy | wzmianka o Tobie w jednym z kanałów z Twojej listy |
+## Ustawienia
 
-W nagłówku widgetu jest licznik do następnego odświeżenia (np. `07s`) i ikona ⟳.
-Jedno dotknięcie widgetu odświeża od razu, a w trakcie pobierania ikona się kręci.
-Dwa szybkie dotknięcia otwierają ustawienia.
+- **Ja** – nazwa do wzmianek (bez `@`) i prywatny klucz MeshCore (128 znaków hex), wymagany do DIRECT.
+- **Kanały #** – lista kanałów po nazwie, kluczu albo QR.
+- **Kanały PRV** – wpis `nazwa|klucz` albo sam klucz; możliwy import QR.
+- **Kontakty DIRECT** – wpis `nazwa|klucz publiczny` (64 znaki hex).
+- Osobne przełączniki powiadomień DIRECT, PRV, hashtag i wzmianek.
+- Interwał odświeżania 2–60 s.
+- Trzy serwery API z automatycznym przełączaniem po awarii.
 
-Stopka pokazuje, z którego API pochodzą dane. Gdy serwer nie odpowiada, pojawia się czerwony komunikat,
-np. `✕ API1 padło → zmieniono na API2`, albo `✕ Wszystkie API padły`.
+## Ograniczenia źródła
 
-## Ustawienia (ikona aplikacji)
-
-- **Ja** – nazwa do wzmianek (bez `@`) i Twój klucz prywatny MeshCore (128 znaków hex, eksport z aplikacji companion), potrzebny do DIRECT.
-- **Kanały #** – lista; „+ Dodaj kanał #” po nazwie (np. `#katowice`), po kluczu albo z kodu QR.
-- **Kanały PRV** – linia `nazwa|klucz` albo sam klucz (32 lub 64 znaki hex). Przyciski: **QR ze zdjęcia** (zrzut ekranu lub zdjęcie kodu) i **Wklej link `meshcore://`**.
-- **Kontakty DIRECT** – linia `nazwa|klucz publiczny` (64 znaki hex), też z QR albo linku.
-- **Powiadomienia PUSH** – osobny przełącznik dla DIRECT, kanałów PRV, kanałów # i wzmianek @. Każda grupa ma też osobny kanał powiadomień w ustawieniach systemu Android. Na pasku statusu widać kopertę.
-- **Odświeżanie** – jeden globalny interwał 2–60 s.
-- **Serwery API** – trzy adresy, przełączane po kolei przy awarii. Domyślnie:
-  1. `meshcorekk.xyz`
-  2. `mc.inside.net.pl`
-  3. `analyzer.marwoj.net`
-
-Wzmianki są wyszukiwane tylko w kanałach dodanych do listy (hashtag albo PRV).
-
-## Jak to działa
-
-- Kanały hashtag znane serwerowi: `GET /api/channels/{#nazwa}/messages`.
-- Kanały PRV i hashtagi nieznane serwerowi: `GET /api/packets?type=5` i lokalne odszyfrowanie `GRP_TXT` (HMAC-SHA256 + AES-128-ECB).
-- DIRECT: `GET /api/packets?type=2` i lokalne odszyfrowanie `TXT_MSG` wspólnym sekretem X25519 (klucz prywatny + klucz publiczny kontaktu).
-- Pakiety jak w MESHCORE-WIDGET-OBSERVER-x2: pierwsze pobranie 500 DIRECT + 500 kanałowych, potem po 20 najnowszych (przy luce znowu 500). Zapamiętywane są tylko hashe, surowe pakiety nie są zapisywane.
-- Usługa pierwszoplanowa tyka co sekundę (licznik na widgecie) i pobiera dane co ustawiony interwał, także przy wyłączonym ekranie. Uruchamia się po restarcie telefonu.
-
-Klucze zostają w telefonie. Do serwera wysyłane są tylko zapytania o pakiety.
+API CoreScope zwraca ograniczone, bieżące okno pakietów. Aplikacja zachowuje lokalnie całą historię, którą udało się pobrać i odszyfrować, ale nie może odzyskać pakietów, których serwer już nie udostępnia w tym oknie. Zakres pierwszego importu wynosi obecnie maksymalnie 500 pakietów na typ i 500 wiadomości na kanał.
 
 ## Budowanie
 
@@ -52,11 +33,4 @@ Klucze zostają w telefonie. Do serwera wysyłane są tylko zapytania o pakiety.
 gradle assembleDebug
 ```
 
-GitHub Actions buduje APK przy każdym pushu. APK jest podpisane stałym kluczem z repo (`app/msgwidget-ci.p12`), więc każda nowa wersja instaluje się jako aktualizacja. Wersja to `0.3.<numer buildu>` i jest widoczna w aplikacji (⚙ → O aplikacji). Buildy z `main` trafiają też do Releases.
-
-Rozwiązania wzorowane na [MESHCORE-WIDGET-OBSERVER-x2](https://github.com/beepoo304/MESHCORE-WIDGET-OBSERVER-x2) i [M2](https://github.com/beepoo304/M2).
-
-
-## Instalacja i aktualizacje
-
-Wydania APK są podpisywane tym samym stałym kluczem CI zapisanym w prywatnym repozytorium (`app/msgwidget-ci.p12`). Nie zmieniaj tego pliku ani danych `signingConfigs.ci`, ponieważ kolejne APK muszą zachować ten sam podpis. Pierwsza instalacja wydania podpisanego tym kluczem wymaga usunięcia wcześniejszej instalacji podpisanej innym kluczem; kolejne wydania będą już instalowane jako aktualizacje.
+GitHub Actions buduje APK przy każdym pushu do `main`, publikuje artefakt i release. Wersja APK ma postać `0.3.<numer buildu>`.

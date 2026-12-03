@@ -1,6 +1,9 @@
 package pl.beepoo.messagewidget
 
+import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -11,61 +14,219 @@ object MessageStore {
     private const val KEY_ONLINE = "online"
     private const val KEY_SERVER = "server"
     private const val KEY_FAILED = "failed_servers"
-    private const val MAX_MESSAGES = 100
+    private const val DATABASE_NAME = "mesh_messages.db"
+    private const val DATABASE_VERSION = 1
+
+    @Volatile
+    private var helper: MessageDatabase? = null
+
+    private class MessageDatabase(context: Context) :
+        SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
+        override fun onCreate(db: SQLiteDatabase) {
+            db.execSQL(
+                """CREATE TABLE messages (
+                    message_key TEXT PRIMARY KEY NOT NULL,
+                    id TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    channel TEXT NOT NULL,
+                    sender TEXT NOT NULL,
+                    body TEXT NOT NULL,
+                    timestamp INTEGER NOT NULL
+                )"""
+            )
+            db.execSQL("CREATE INDEX messages_timestamp_idx ON messages(timestamp DESC)")
+            db.execSQL(
+                """CREATE TABLE packet_hashes (
+                    packet_type INTEGER NOT NULL,
+                    packet_hash TEXT NOT NULL,
+                    PRIMARY KEY(packet_type, packet_hash)
+                )"""
+            )
+            db.execSQL(
+                """CREATE TABLE metadata (
+                    meta_key TEXT PRIMARY KEY NOT NULL,
+                    meta_value TEXT NOT NULL
+                )"""
+            )
+        }
+
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    }
+
+    private fun database(context: Context): SQLiteDatabase {
+        val app = context.applicationContext
+        val current = helper ?: synchronized(this) {
+            helper ?: MessageDatabase(app).also { helper = it }
+        }
+        return current.writableDatabase
+    }
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun read(context: Context): List<MeshMessage> {
-        val raw = prefs(context).getString(KEY_MESSAGES, null) ?: return emptyList()
-        return runCatching {
-            val array = JSONArray(raw)
-            List(array.length()) { index ->
-                val item = array.getJSONObject(index)
-                MeshMessage(
-                    id = item.optString("id"),
-                    kind = MessageKind.of(item.optString("kind")),
-                    channel = item.optString("channel"),
-                    sender = item.optString("sender"),
-                    text = item.optString("text"),
-                    timestamp = item.optLong("timestamp")
-                )
+    private fun identity(message: MeshMessage) =
+        "${message.kind.name}|${message.channel}|${message.id}"
+
+    @Synchronized
+    private fun migrateLegacy(context: Context, db: SQLiteDatabase) {
+        val migrated = db.rawQuery(
+            "SELECT 1 FROM metadata WHERE meta_key = 'legacy_migrated'",
+            null
+        ).use { it.moveToFirst() }
+        if (migrated) return
+
+        val raw = prefs(context).getString(KEY_MESSAGES, null)
+        if (!raw.isNullOrBlank()) {
+            runCatching {
+                val array = JSONArray(raw)
+                db.beginTransaction()
+                try {
+                    for (index in 0 until array.length()) {
+                        val item = array.optJSONObject(index) ?: continue
+                        insert(
+                            db,
+                            MeshMessage(
+                                id = item.optString("id"),
+                                kind = MessageKind.of(item.optString("kind")),
+                                channel = item.optString("channel"),
+                                sender = item.optString("sender"),
+                                text = item.optString("text"),
+                                timestamp = item.optLong("timestamp")
+                            )
+                        )
+                    }
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
             }
-        }.getOrDefault(emptyList())
+        }
+        db.execSQL(
+            "INSERT OR REPLACE INTO metadata(meta_key, meta_value) VALUES('legacy_migrated', '1')"
+        )
     }
 
-    /** Zapisuje wiadomości i zwraca te, których wcześniej nie było (do powiadomień PUSH). */
+    private fun insert(db: SQLiteDatabase, message: MeshMessage): Long {
+        val values = ContentValues().apply {
+            put("message_key", identity(message))
+            put("id", message.id)
+            put("kind", message.kind.name)
+            put("channel", message.channel)
+            put("sender", message.sender)
+            put("body", message.text)
+            put("timestamp", message.timestamp)
+        }
+        return db.insertWithOnConflict("messages", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+    }
+
+    @Synchronized
+    fun read(context: Context): List<MeshMessage> {
+        val db = database(context)
+        migrateLegacy(context, db)
+        return db.query(
+            "messages",
+            arrayOf("id", "kind", "channel", "sender", "body", "timestamp"),
+            null,
+            null,
+            null,
+            null,
+            "timestamp DESC"
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(
+                        MeshMessage(
+                            id = cursor.getString(0),
+                            kind = MessageKind.of(cursor.getString(1)),
+                            channel = cursor.getString(2),
+                            sender = cursor.getString(3),
+                            text = cursor.getString(4),
+                            timestamp = cursor.getLong(5)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    /** Zapisuje nowe wiadomości atomowo i zwraca wyłącznie rekordy dodane do bazy. */
     @Synchronized
     fun merge(context: Context, incoming: List<MeshMessage>): List<MeshMessage> {
         if (incoming.isEmpty()) return emptyList()
-        val old = read(context)
-        fun identity(message: MeshMessage) = "${message.kind.name}|${message.channel}|${message.id}"
-        val oldIds = old.mapTo(HashSet(), ::identity)
-        val fresh = incoming.distinctBy(::identity).filter { identity(it) !in oldIds }
-        if (fresh.isEmpty()) return emptyList()
-        val merged = (fresh + old).distinctBy(::identity)
-            .sortedByDescending(MeshMessage::timestamp).take(MAX_MESSAGES)
-        val array = JSONArray()
-        merged.forEach { m ->
-            array.put(JSONObject()
-                .put("id", m.id)
-                .put("kind", m.kind.name)
-                .put("channel", m.channel)
-                .put("sender", m.sender)
-                .put("text", m.text)
-                .put("timestamp", m.timestamp))
+        val db = database(context)
+        migrateLegacy(context, db)
+        val fresh = mutableListOf<MeshMessage>()
+        db.beginTransaction()
+        try {
+            incoming.distinctBy(::identity).forEach { message ->
+                if (insert(db, message) != -1L) fresh += message
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
-        prefs(context).edit().putString(KEY_MESSAGES, array.toString()).apply()
         return fresh
     }
 
-    /** Po zmianie ustawień: lista od nowa, bez zalewu powiadomień o starych wiadomościach. */
+    @Synchronized
+    fun packetHashes(context: Context, packetType: Int): Set<String> {
+        val db = database(context)
+        return db.query(
+            "packet_hashes",
+            arrayOf("packet_hash"),
+            "packet_type = ?",
+            arrayOf(packetType.toString()),
+            null,
+            null,
+            null
+        ).use { cursor ->
+            buildSet {
+                while (cursor.moveToNext()) add(cursor.getString(0))
+            }
+        }
+    }
+
+    @Synchronized
+    fun rememberPacketHashes(context: Context, packetType: Int, hashes: Collection<String>) {
+        if (hashes.isEmpty()) return
+        val db = database(context)
+        db.beginTransaction()
+        try {
+            db.delete("packet_hashes", "packet_type = ?", arrayOf(packetType.toString()))
+            hashes.asSequence().filter(String::isNotBlank).distinct().forEach { hash ->
+                val values = ContentValues().apply {
+                    put("packet_type", packetType)
+                    put("packet_hash", hash)
+                }
+                db.insertWithOnConflict(
+                    "packet_hashes",
+                    null,
+                    values,
+                    SQLiteDatabase.CONFLICT_IGNORE
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** Po zmianie ustawień czyścimy dane, aby nie mieszać wiadomości z różnymi kluczami. */
+    @Synchronized
     fun clear(context: Context) {
+        val db = database(context)
+        db.delete("messages", null, null)
+        db.delete("packet_hashes", null, null)
         prefs(context).edit().remove(KEY_MESSAGES).apply()
         MessageRepository.resetSeen()
     }
 
-    fun hasHistory(context: Context) = prefs(context).contains(KEY_MESSAGES)
+    @Synchronized
+    fun hasHistory(context: Context): Boolean {
+        val db = database(context)
+        migrateLegacy(context, db)
+        return db.rawQuery("SELECT 1 FROM messages LIMIT 1", null).use { it.moveToFirst() }
+    }
 
     fun setStatus(context: Context, online: Boolean, server: String?, failed: List<String>) =
         prefs(context).edit()
