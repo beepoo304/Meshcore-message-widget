@@ -34,3 +34,30 @@ gradle assembleDebug
 ```
 
 GitHub Actions buduje APK przy każdym pushu do `main`, publikuje artefakt i release. Wersja APK ma postać `0.3.<numer buildu>`.
+
+## Znane problemy (diagnoza 6.12.2026, do naprawy)
+
+Zdiagnozowane, jeszcze niepoprawione.
+
+### 1. Widget się wiesza / „tab" się zamyka / licznik stoi na 00 s
+
+`MessagePollingService` to usługa pierwszoplanowa typu `dataSync`. Jest startowana z `BootReceiver` (BOOT_COMPLETED) oraz z `MessageWidgetProvider.onUpdate` (z tła). Android 14+ **zabrania** startu FGS `dataSync` z boota i z tła, więc `startForeground` w `onCreate` (`MessagePollingService.kt:34`) rzuca `ForegroundServiceStartNotAllowedException`. Wyjątek nie jest łapany → ubija cały proces → otwarta aktywność się zamyka, a usługa tykająca co 1 s nie wstaje, przez co nagłówek i licznik odświeżania zostają zamrożone.
+
+Log:
+```
+ForegroundServiceStartNotAllowedException: FGS type dataSync not allowed to start from BOOT_COMPLETED!
+  at pl.beepoo.messagewidget.MessagePollingService.onCreate(MessagePollingService.kt:34)
+```
+
+Kierunek naprawy:
+- `onCreate`: owinąć `startForeground` w try/catch → `stopSelf()` zamiast crasha (`running = false`).
+- `BootReceiver`: na SDK ≥ 34 nie startować FGS, tylko `Refresher.refreshNow(context, goAsync())` (jednorazowe odświeżenie bez usługi) + odświeżenie widgetu.
+- Usługa tykająca i tak rusza z aktywności oraz z dotknięcia widgetu (kontekst foreground — dozwolone).
+
+### 2. Ten sam pakiet duplikuje się na liście
+
+Deduplikacja opiera się na `id` (`kind|channel|id`). Gdy pakiet nie ma `hash`/`id`, `MessageRepository.packetIdentity` używa `stableId(packet.toString())` — a `toString()` całego JSON-a pakietu może zawierać zmienne pola (np. snr/rssi/age), więc **ten sam komunikat dostaje nowe `id` przy każdym odświeżeniu** i jest zapisywany ponownie.
+
+Kierunek naprawy:
+- `MessageStore.identity` oprzeć na treści (`kind|channel|sender|timestamp|text`) zamiast na `id`.
+- Dedup także przy odczycie (`read`), żeby już istniejące duplikaty zniknęły bez czyszczenia bazy (historia zostaje).
